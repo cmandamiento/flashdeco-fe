@@ -5,6 +5,7 @@ import {
   LayoutGrid,
   List,
   LogOut,
+  PartyPopper,
   PanelsTopLeft,
   ShoppingCart,
   Users,
@@ -18,6 +19,7 @@ export type NavActionIconKey =
   | "finanzas"
   | "galeria"
   | "mockups"
+  | "eventos"
   | "logout";
 
 export type NavAction = {
@@ -36,6 +38,7 @@ const NAV_ICON_IMAGES: Record<NavActionIconKey, string> = {
   finanzas: "/icons/finanzas.webp",
   galeria: "/icons/galeria.webp",
   mockups: "/icons/mockup.webp",
+  eventos: "/icons/event-planner.webp",
   logout: "/icons/salir.webp",
 };
 
@@ -47,6 +50,7 @@ export const NAV_ICONS: Record<NavActionIconKey, React.ReactNode> = {
   finanzas: <Landmark className="size-5" />,
   galeria: <Images className="size-5" />,
   mockups: <PanelsTopLeft className="size-5" />,
+  eventos: <PartyPopper className="size-5" />,
   logout: <LogOut className="size-5" />,
 };
 
@@ -100,6 +104,12 @@ export const NAV_ACTIONS: NavAction[] = [
     href: "/mockups",
     description: "Compón ideas de decoración en una página",
     iconKey: "mockups",
+  },
+  {
+    title: "Event planner",
+    href: "/event-planner",
+    description: "Planifica eventos con ítems y cotización",
+    iconKey: "eventos",
   },
   {
     title: "Cerrar sesión",

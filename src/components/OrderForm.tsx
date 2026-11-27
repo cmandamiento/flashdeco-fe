@@ -48,6 +48,7 @@ import { isRichTextEmpty } from "@/lib/richText";
 import { API_BASE_URL } from "@/lib/config";
 import { getAuthHeaders } from "@/lib/auth";
 import { parseOrderImageList } from "@/lib/orderImages";
+import { uploadImageFiles } from "@/lib/uploadImages";
 import {
   createExpenseRow,
   expensesToFormRows,
@@ -171,27 +172,6 @@ function YesNoRadioGroup({
       </div>
     </fieldset>
   );
-}
-
-async function uploadImageFiles(files: File[]): Promise<string[]> {
-  const urls: string[] = [];
-  for (const file of files) {
-    const formData = new FormData();
-    formData.append("file", file);
-    const uploadRes = await fetch(`${API_BASE_URL}/upload`, {
-      method: "POST",
-      headers: getAuthHeaders(),
-      credentials: "omit",
-      body: formData,
-    });
-    if (!uploadRes.ok) {
-      const data = await uploadRes.json().catch(() => null);
-      throw new Error(data?.detail || "No se pudo subir una imagen.");
-    }
-    const { url } = await uploadRes.json();
-    urls.push(url);
-  }
-  return urls;
 }
 
 function formatMoneyEs(value: number) {
