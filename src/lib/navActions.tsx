@@ -58,7 +58,7 @@ export const NAV_ICONS_LARGE: Record<NavActionIconKey, React.ReactNode> =
   Object.fromEntries(
     Object.entries(NAV_ICON_IMAGES).map(([key, src]) => [
       key,
-      <Image key={key} src={src} alt="" width={96} height={96} className="size-24 object-contain" />,
+      <Image key={key} src={src} alt="" width={512} height={512} sizes="(min-width: 768px) 25vw, 50vw" className="aspect-square h-auto w-full object-contain" />,
     ]),
   ) as Record<NavActionIconKey, React.ReactNode>;
 
