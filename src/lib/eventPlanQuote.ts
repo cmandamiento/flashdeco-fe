@@ -85,8 +85,14 @@ export async function generateEventPlanQuotePdf(plan: EventPlan) {
     bold = false,
     align: "left" | "center" | "right" = "left",
     size = fontSize,
+    opts: { fill?: boolean; border?: boolean } = {},
   ) => {
-    pdf.rect(x, top, w, h);
+    if (opts.fill) {
+      pdf.setFillColor(243, 244, 246);
+      pdf.rect(x, top, w, h, "FD");
+    } else if (opts.border !== false) {
+      pdf.rect(x, top, w, h);
+    }
     pdf.setFontSize(size);
     pdf.setFont("helvetica", bold ? "bold" : "normal");
     const textX =
@@ -94,19 +100,37 @@ export async function generateEventPlanQuotePdf(plan: EventPlan) {
     pdf.text(text || "", textX, top + h / 2 + size * 0.12, { align });
   };
 
-  const drawRichBlock = (html: string) => {
-    const lineHeight = 5.5;
-    const padding = 2;
+  const richLineHeight = 5.5;
+  const richPadding = 2;
+
+  const layoutRichBlock = (html: string) => {
     pdf.setFontSize(fontSize);
-    const lines = buildPdfLinesFromHtml(html, pdf, tableWidth - padding * 2, fontSize);
-    const h = measureRichTextBlockHeight(lines.length, lineHeight, padding);
+    const lines = buildPdfLinesFromHtml(
+      html,
+      pdf,
+      tableWidth - richPadding * 2,
+      fontSize,
+    );
+    return {
+      lines,
+      h: measureRichTextBlockHeight(lines.length, richLineHeight, richPadding),
+    };
+  };
+
+  // Dibuja el texto del bloque (sin borde) empezando en la posición actual.
+  const drawRichText = (lines: ReturnType<typeof layoutRichBlock>["lines"]) => {
+    let ly = y + richPadding + richLineHeight * 0.8;
+    for (const line of lines) {
+      drawPdfRichTextLine(pdf, leftX + richPadding, ly, line, fontSize);
+      ly += richLineHeight;
+    }
+  };
+
+  const drawRichBlock = (html: string) => {
+    const { lines, h } = layoutRichBlock(html);
     ensureSpace(h);
     pdf.rect(leftX, y, tableWidth, h);
-    let ly = y + padding + lineHeight * 0.8;
-    for (const line of lines) {
-      drawPdfRichTextLine(pdf, leftX + padding, ly, line, fontSize);
-      ly += lineHeight;
-    }
+    drawRichText(lines);
     y += h;
   };
 
@@ -114,7 +138,9 @@ export async function generateEventPlanQuotePdf(plan: EventPlan) {
   const logoW = 34;
   const logoH = 14;
   const headerH = Math.max(rowH + 2, logoH + 4);
-  drawCell(leftX, y, leftColW, headerH, "Cotización", true);
+  const today = new Date();
+  const todayStr = `${String(today.getDate()).padStart(2, "0")}/${String(today.getMonth() + 1).padStart(2, "0")}/${today.getFullYear()}`;
+  drawCell(leftX, y, leftColW, headerH, `Cotización con fecha: ${todayStr}`, true);
   drawCell(leftX + leftColW, y, rightColW, headerH, "");
   try {
     const logo = await getImageAsDataUrl("/logo-flash.png", "image/png");
@@ -124,20 +150,20 @@ export async function generateEventPlanQuotePdf(plan: EventPlan) {
   }
   y += headerH;
 
-  drawCell(leftX, y, labelCol, rowH, "Evento", true);
+  drawCell(leftX, y, labelCol, rowH, "Evento", true, "left", fontSize, { fill: true });
   drawCell(leftX + labelCol, y, tableWidth - labelCol, rowH, plan.title);
   y += rowH;
-  drawCell(leftX, y, labelCol, rowH, "DNI", true);
+  drawCell(leftX, y, labelCol, rowH, "DNI", true, "left", fontSize, { fill: true });
   drawCell(leftX + labelCol, y, tableWidth - labelCol, rowH, plan.client_dni ?? "-");
   y += rowH;
-  drawCell(leftX, y, labelCol, rowH, "Cliente", true);
+  drawCell(leftX, y, labelCol, rowH, "Cliente", true, "left", fontSize, { fill: true });
   drawCell(leftX + labelCol, y, tableWidth - labelCol, rowH, plan.clientName);
   y += rowH;
 
   const halfW = tableWidth / 2;
-  drawCell(leftX, y, labelCol, rowH, "Fecha", true);
+  drawCell(leftX, y, labelCol, rowH, "Fecha", true, "left", fontSize, { fill: true });
   drawCell(leftX + labelCol, y, halfW - labelCol, rowH, formatDateForPdf(plan.date), false, "center");
-  drawCell(leftX + halfW, y, 35, rowH, "Teléfono", true);
+  drawCell(leftX + halfW, y, 35, rowH, "Teléfono", true, "left", fontSize, { fill: true });
   drawCell(
     leftX + halfW + 35,
     y,
@@ -148,13 +174,13 @@ export async function generateEventPlanQuotePdf(plan: EventPlan) {
     "right",
   );
   y += rowH;
-  drawCell(leftX, y, labelCol, rowH, "Dirección", true);
+  drawCell(leftX, y, labelCol, rowH, "Dirección", true, "left", fontSize, { fill: true });
   drawCell(leftX + labelCol, y, tableWidth - labelCol, rowH, plan.address);
   y += rowH;
 
   if (hasRenderableDescription(plan.description)) {
     ensureSpace(rowH * 2);
-    drawCell(leftX, y, tableWidth, rowH, "Descripción", true);
+    drawCell(leftX, y, tableWidth, rowH, "Descripción", true, "left", fontSize, { fill: true });
     y += rowH;
     drawRichBlock(plan.description!);
   }
@@ -162,26 +188,31 @@ export async function generateEventPlanQuotePdf(plan: EventPlan) {
   // Ítems
   for (let i = 0; i < plan.items.length; i++) {
     const item = plan.items[i];
-    ensureSpace(rowH * 2);
-    y += 3;
-    drawCell(leftX, y, tableWidth - priceColW, rowH, `${i + 1}. ${item.title}`, true);
-    drawCell(leftX + tableWidth - priceColW, y, priceColW, rowH, `S/. ${formatMoney(item.price)}`, true, "right");
+    const rich = hasRenderableDescription(item.description)
+      ? layoutRichBlock(item.description!)
+      : null;
+    const boxH = rowH + (rich ? rich.h : 0);
+    ensureSpace(Math.min(boxH, pageHeight - topMargin - bottomMargin));
+    // Título, precio y descripción forman un solo recuadro, sin líneas internas.
+    pdf.rect(leftX, y, tableWidth, boxH);
+    drawCell(leftX, y, tableWidth - priceColW, rowH, `${i + 1}. ${item.title}`, true, "left", fontSize, { border: false });
+    drawCell(leftX + tableWidth - priceColW, y, priceColW, rowH, `S/. ${formatMoney(item.price)}`, true, "right", fontSize, { border: false });
     y += rowH;
-
-    if (hasRenderableDescription(item.description)) {
-      drawRichBlock(item.description!);
+    if (rich) {
+      drawRichText(rich.lines);
+      y += rich.h;
     }
 
     const images = Array.isArray(item.images) ? item.images : [];
     const perRow = 2;
     const imgAreaH = 70;
-    const gap = 2;
-    const cellW = (tableWidth - gap * (perRow - 1)) / perRow;
     for (let k = 0; k < images.length; k += perRow) {
       ensureSpace(imgAreaH);
       const chunk = images.slice(k, k + perRow);
+      // Una sola imagen en la fila ocupa todo el ancho; dos se reparten la fila.
+      const cellW = tableWidth / chunk.length;
       for (let c = 0; c < chunk.length; c++) {
-        const x = leftX + c * (cellW + gap);
+        const x = leftX + c * cellW;
         pdf.rect(x, y, cellW, imgAreaH);
         try {
           const dataUrl = await getImageAsDataUrl(chunk[c]);
@@ -199,7 +230,6 @@ export async function generateEventPlanQuotePdf(plan: EventPlan) {
   }
 
   // Total
-  y += 3;
   ensureSpace(rowH);
   drawCell(leftX, y, tableWidth - priceColW, rowH, "Total", true, "right");
   drawCell(leftX + tableWidth - priceColW, y, priceColW, rowH, `S/. ${formatMoney(plan.total)}`, true, "right");
@@ -209,6 +239,7 @@ export async function generateEventPlanQuotePdf(plan: EventPlan) {
     "La presente cotización tiene carácter informativo y no constituye un contrato ni implica la reserva de la fecha del evento. Los precios y servicios detallados tienen una validez de diez (10) días calendario a partir de su fecha de emisión. Transcurrido dicho plazo, estarán sujetos a actualización y disponibilidad.",
     "La reserva del evento se hará efectiva únicamente previa confirmación y abono del adelanto correspondiente.",
   ];
+  const referentialNote = "Las imágenes mostradas son referenciales";
   const lineH = 6;
   pdf.setFontSize(fontSize);
   pdf.setFont("helvetica", "normal");
@@ -216,7 +247,7 @@ export async function generateEventPlanQuotePdf(plan: EventPlan) {
     (t) => pdf.splitTextToSize(t, tableWidth) as string[],
   );
   const termsH =
-    lineH + 2 + paragraphs.reduce((sum, p) => sum + p.length * lineH + 3, 0);
+    lineH + 2 + paragraphs.reduce((sum, p) => sum + p.length * lineH + 3, 0) + lineH;
   ensureSpace(termsH);
   pdf.setFont("helvetica", "bold");
   pdf.text("Términos y condiciones de la cotización", leftX, y);
@@ -226,6 +257,8 @@ export async function generateEventPlanQuotePdf(plan: EventPlan) {
     pdf.text(lines, leftX, y);
     y += lines.length * lineH + 3;
   }
+  pdf.setFont("helvetica", "bold");
+  pdf.text(referentialNote, leftX, y);
 
   pdf.save(`cotizacion-evento-${plan.id}.pdf`);
 }
