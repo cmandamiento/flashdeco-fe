@@ -7,6 +7,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
+import { Checkbox } from "@/components/ui/checkbox";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import {
   Dialog,
@@ -32,6 +33,8 @@ import { API_BASE_URL } from "@/lib/config";
 import {
   createEventPlanItemRow,
   eventPlanItemsToRows,
+  itemProfit,
+  profitPercent,
   type EventPlan,
   type EventPlanItemRow,
 } from "@/lib/eventPlans";
@@ -131,6 +134,25 @@ function ItemImages({
   );
 }
 
+function ProfitText({
+  clientPrice,
+  providerPrice,
+}: {
+  clientPrice: number;
+  providerPrice: number;
+}) {
+  const profit = itemProfit(clientPrice, providerPrice);
+  const pct = profitPercent(clientPrice, providerPrice);
+  return (
+    <p
+      className={`text-xs ${profit < 0 ? "text-destructive" : "text-muted-foreground"}`}
+    >
+      Ganancia: S/. {formatMoney(profit)}
+      {pct != null && ` (${pct.toFixed(1)}%)`}
+    </p>
+  );
+}
+
 export function EventPlanForm({ eventPlan }: EventPlanFormProps) {
   const router = useRouter();
   const isEdit = eventPlan != null;
@@ -216,6 +238,20 @@ export function EventPlanForm({ eventPlan }: EventPlanFormProps) {
     [items],
   );
 
+  const totalProfit = useMemo(
+    () =>
+      items.reduce((sum, row) => {
+        if (!row.isThirdParty) return sum;
+        return (
+          sum +
+          itemProfit(parseFloat(row.price) || 0, parseFloat(row.providerPrice) || 0)
+        );
+      }, 0),
+    [items],
+  );
+
+  const hasThirdParty = items.some((row) => row.isThirdParty);
+
   const updateItem = (key: string, patch: Partial<EventPlanItemRow>) => {
     setItems((rows) =>
       rows.map((row) => (row.key === key ? { ...row, ...patch } : row)),
@@ -271,6 +307,13 @@ export function EventPlanForm({ eventPlan }: EventPlanFormProps) {
             ? null
             : row.description.trim(),
           price: parseFloat(row.price) || 0,
+          is_third_party: row.isThirdParty,
+          provider_price: row.isThirdParty
+            ? parseFloat(row.providerPrice) || 0
+            : null,
+          provider_name: row.isThirdParty ? row.providerName.trim() || null : null,
+          provider_phone: row.isThirdParty ? row.providerPhone.trim() || null : null,
+          provider_notes: row.isThirdParty ? row.providerNotes.trim() || null : null,
           images: [...row.existingImages, ...uploaded],
         });
       }
@@ -480,7 +523,9 @@ export function EventPlanForm({ eventPlan }: EventPlanFormProps) {
                   />
                 </div>
                 <div className="space-y-2">
-                  <Label htmlFor={`item-price-${row.key}`}>Valor S/.</Label>
+                  <Label htmlFor={`item-price-${row.key}`}>
+                    {row.isThirdParty ? "Precio cliente" : "Precio"}
+                  </Label>
                   <div className="relative">
                     <span className="absolute top-1/2 left-3 -translate-y-1/2 text-sm text-muted-foreground">
                       S/.
@@ -497,6 +542,84 @@ export function EventPlanForm({ eventPlan }: EventPlanFormProps) {
                     />
                   </div>
                 </div>
+                <div className="col-span-full flex items-center gap-2">
+                  <Checkbox
+                    id={`item-third-${row.key}`}
+                    checked={row.isThirdParty}
+                    onCheckedChange={(checked) =>
+                      updateItem(row.key, { isThirdParty: checked === true })
+                    }
+                  />
+                  <Label htmlFor={`item-third-${row.key}`}>¿Es un tercero?</Label>
+                </div>
+                {row.isThirdParty && (
+                  <div className="col-span-full grid grid-cols-1 gap-4 rounded-md border p-4 sm:grid-cols-2">
+                    <div className="space-y-2">
+                      <Label htmlFor={`item-provider-price-${row.key}`}>
+                        Precio proveedor
+                      </Label>
+                      <div className="relative">
+                        <span className="absolute top-1/2 left-3 -translate-y-1/2 text-sm text-muted-foreground">
+                          S/.
+                        </span>
+                        <Input
+                          id={`item-provider-price-${row.key}`}
+                          type="number"
+                          className="pl-10"
+                          min={0}
+                          step={0.01}
+                          placeholder="0.00"
+                          value={row.providerPrice}
+                          onChange={(e) =>
+                            updateItem(row.key, { providerPrice: e.target.value })
+                          }
+                        />
+                      </div>
+                      <ProfitText
+                        clientPrice={parseFloat(row.price) || 0}
+                        providerPrice={parseFloat(row.providerPrice) || 0}
+                      />
+                    </div>
+                    <div className="space-y-2">
+                      <Label htmlFor={`item-provider-name-${row.key}`}>
+                        Nombre proveedor (opcional)
+                      </Label>
+                      <Input
+                        id={`item-provider-name-${row.key}`}
+                        value={row.providerName}
+                        onChange={(e) =>
+                          updateItem(row.key, { providerName: e.target.value })
+                        }
+                      />
+                    </div>
+                    <div className="space-y-2">
+                      <Label htmlFor={`item-provider-phone-${row.key}`}>
+                        Teléfono proveedor (opcional)
+                      </Label>
+                      <Input
+                        id={`item-provider-phone-${row.key}`}
+                        type="tel"
+                        value={row.providerPhone}
+                        onChange={(e) =>
+                          updateItem(row.key, { providerPhone: e.target.value })
+                        }
+                      />
+                    </div>
+                    <div className="space-y-2">
+                      <Label htmlFor={`item-provider-notes-${row.key}`}>
+                        Notas proveedor (opcional)
+                      </Label>
+                      <Textarea
+                        id={`item-provider-notes-${row.key}`}
+                        rows={2}
+                        value={row.providerNotes}
+                        onChange={(e) =>
+                          updateItem(row.key, { providerNotes: e.target.value })
+                        }
+                      />
+                    </div>
+                  </div>
+                )}
                 <div className="col-span-full space-y-2">
                   <Label>Descripción</Label>
                   <SimpleRichTextEditor
@@ -542,6 +665,14 @@ export function EventPlanForm({ eventPlan }: EventPlanFormProps) {
               <span>Total</span>
               <span>S/. {formatMoney(total)}</span>
             </div>
+            {hasThirdParty && (
+              <div className="flex justify-between gap-4 font-medium">
+                <span>Ganancia</span>
+                <span className={totalProfit < 0 ? "text-destructive" : ""}>
+                  S/. {formatMoney(totalProfit)}
+                </span>
+              </div>
+            )}
           </CardContent>
         </Card>
 

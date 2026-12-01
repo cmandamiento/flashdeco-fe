@@ -1,8 +1,14 @@
 export type EventPlanItem = {
   title: string;
   description: string | null;
+  /** Precio al cliente. */
   price: number;
   images: string[];
+  is_third_party?: boolean;
+  provider_price?: number | null;
+  provider_name?: string | null;
+  provider_phone?: string | null;
+  provider_notes?: string | null;
 };
 
 export type EventPlan = {
@@ -28,6 +34,11 @@ export type EventPlanItemRow = {
   title: string;
   description: string;
   price: string;
+  isThirdParty: boolean;
+  providerPrice: string;
+  providerName: string;
+  providerPhone: string;
+  providerNotes: string;
   existingImages: string[];
   newFiles: File[];
 };
@@ -38,6 +49,11 @@ export function createEventPlanItemRow(): EventPlanItemRow {
     title: "",
     description: "",
     price: "",
+    isThirdParty: false,
+    providerPrice: "",
+    providerName: "",
+    providerPhone: "",
+    providerNotes: "",
     existingImages: [],
     newFiles: [],
   };
@@ -49,6 +65,21 @@ export function eventPlanItemsToRows(items: EventPlanItem[]): EventPlanItemRow[]
     title: item.title,
     description: item.description ?? "",
     price: String(item.price),
+    isThirdParty: !!item.is_third_party,
+    providerPrice: item.provider_price != null ? String(item.provider_price) : "",
+    providerName: item.provider_name ?? "",
+    providerPhone: item.provider_phone ?? "",
+    providerNotes: item.provider_notes ?? "",
     existingImages: Array.isArray(item.images) ? item.images : [],
   }));
+}
+
+/** Ganancia de un ítem de terceros (precio cliente - precio proveedor); 0 si no aplica. */
+export function itemProfit(clientPrice: number, providerPrice: number): number {
+  return clientPrice - providerPrice;
+}
+
+/** % de ganancia sobre el precio del proveedor (null si no se puede calcular). */
+export function profitPercent(clientPrice: number, providerPrice: number): number | null {
+  return providerPrice > 0 ? ((clientPrice - providerPrice) / providerPrice) * 100 : null;
 }
