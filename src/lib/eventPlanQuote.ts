@@ -205,13 +205,27 @@ export async function generateEventPlanQuotePdf(plan: EventPlan) {
   drawCell(leftX + tableWidth - priceColW, y, priceColW, rowH, `S/. ${formatMoney(plan.total)}`, true, "right");
   y += rowH + 8;
 
-  const disclaimer =
-    "El adelanto confirma tu reserva y permite iniciar la preparación de tu decoración. Por ello, no es reembolsable si la cancelación se realiza dentro de las 96 horas o 4 días previos al evento.";
-  pdf.setFont("helvetica", "italic");
+  const terms = [
+    "La presente cotización tiene carácter informativo y no constituye un contrato ni implica la reserva de la fecha del evento. Los precios y servicios detallados tienen una validez de diez (10) días calendario a partir de su fecha de emisión. Transcurrido dicho plazo, estarán sujetos a actualización y disponibilidad.",
+    "La reserva del evento se hará efectiva únicamente previa confirmación y abono del adelanto correspondiente.",
+  ];
+  const lineH = 6;
   pdf.setFontSize(fontSize);
-  const lines = pdf.splitTextToSize(disclaimer, tableWidth);
-  ensureSpace(lines.length * 6);
-  pdf.text(lines, leftX, y);
+  pdf.setFont("helvetica", "normal");
+  const paragraphs = terms.map(
+    (t) => pdf.splitTextToSize(t, tableWidth) as string[],
+  );
+  const termsH =
+    lineH + 2 + paragraphs.reduce((sum, p) => sum + p.length * lineH + 3, 0);
+  ensureSpace(termsH);
+  pdf.setFont("helvetica", "bold");
+  pdf.text("Términos y condiciones de la cotización", leftX, y);
+  y += lineH + 2;
+  pdf.setFont("helvetica", "normal");
+  for (const lines of paragraphs) {
+    pdf.text(lines, leftX, y);
+    y += lines.length * lineH + 3;
+  }
 
   pdf.save(`cotizacion-evento-${plan.id}.pdf`);
 }
