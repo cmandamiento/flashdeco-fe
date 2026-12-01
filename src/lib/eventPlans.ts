@@ -4,6 +4,8 @@ export type EventPlanItem = {
   /** Precio al cliente. */
   price: number;
   images: string[];
+  /** Notas personales del planificador (no van en la cotización). */
+  notes?: string | null;
   is_third_party?: boolean;
   provider_price?: number | null;
   provider_name?: string | null;
@@ -34,6 +36,7 @@ export type EventPlanItemRow = {
   title: string;
   description: string;
   price: string;
+  notes: string;
   isThirdParty: boolean;
   providerPrice: string;
   providerName: string;
@@ -49,6 +52,7 @@ export function createEventPlanItemRow(): EventPlanItemRow {
     title: "",
     description: "",
     price: "",
+    notes: "",
     isThirdParty: false,
     providerPrice: "",
     providerName: "",
@@ -65,6 +69,7 @@ export function eventPlanItemsToRows(items: EventPlanItem[]): EventPlanItemRow[]
     title: item.title,
     description: item.description ?? "",
     price: String(item.price),
+    notes: item.notes ?? "",
     isThirdParty: !!item.is_third_party,
     providerPrice: item.provider_price != null ? String(item.provider_price) : "",
     providerName: item.provider_name ?? "",

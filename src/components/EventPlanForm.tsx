@@ -1,6 +1,6 @@
 "use client";
 
-import { Loader2, Plus, Save, Trash2 } from "lucide-react";
+import { ChevronDown, ChevronRight, Loader2, Plus, Save, Trash2 } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useMemo, useState } from "react";
@@ -179,6 +179,10 @@ export function EventPlanForm({ eventPlan }: EventPlanFormProps) {
       ? eventPlanItemsToRows(eventPlan.items)
       : [createEventPlanItemRow()],
   );
+  // Ítems colapsados (por key). Al editar, los ítems existentes arrancan colapsados.
+  const [collapsed, setCollapsed] = useState<Set<string>>(
+    () => new Set(isEdit ? items.map((row) => row.key) : []),
+  );
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
 
@@ -244,7 +248,10 @@ export function EventPlanForm({ eventPlan }: EventPlanFormProps) {
         if (!row.isThirdParty) return sum;
         return (
           sum +
-          itemProfit(parseFloat(row.price) || 0, parseFloat(row.providerPrice) || 0)
+          itemProfit(
+            parseFloat(row.price) || 0,
+            parseFloat(row.providerPrice) || 0,
+          )
         );
       }, 0),
     [items],
@@ -258,6 +265,15 @@ export function EventPlanForm({ eventPlan }: EventPlanFormProps) {
     );
   };
 
+  const toggleCollapsed = (key: string) => {
+    setCollapsed((prev) => {
+      const next = new Set(prev);
+      if (next.has(key)) next.delete(key);
+      else next.add(key);
+      return next;
+    });
+  };
+
   const removeItem = (key: string) => {
     setItems((rows) => {
       const next = rows.filter((row) => row.key !== key);
@@ -269,7 +285,14 @@ export function EventPlanForm({ eventPlan }: EventPlanFormProps) {
     e.preventDefault();
     setError("");
 
-    if (!title.trim() || !clientName || !phone || !date || !address || !categoryId) {
+    if (
+      !title.trim() ||
+      !clientName ||
+      !phone ||
+      !date ||
+      !address ||
+      !categoryId
+    ) {
       setError(
         "Completa todos los campos obligatorios: título, nombre, teléfono, fecha, dirección y temática.",
       );
@@ -280,6 +303,7 @@ export function EventPlanForm({ eventPlan }: EventPlanFormProps) {
       (row) =>
         row.title.trim() !== "" ||
         row.price.trim() !== "" ||
+        row.notes.trim() !== "" ||
         !isRichTextEmpty(row.description) ||
         row.existingImages.length > 0 ||
         row.newFiles.length > 0,
@@ -307,13 +331,20 @@ export function EventPlanForm({ eventPlan }: EventPlanFormProps) {
             ? null
             : row.description.trim(),
           price: parseFloat(row.price) || 0,
+          notes: row.notes.trim() || null,
           is_third_party: row.isThirdParty,
           provider_price: row.isThirdParty
             ? parseFloat(row.providerPrice) || 0
             : null,
-          provider_name: row.isThirdParty ? row.providerName.trim() || null : null,
-          provider_phone: row.isThirdParty ? row.providerPhone.trim() || null : null,
-          provider_notes: row.isThirdParty ? row.providerNotes.trim() || null : null,
+          provider_name: row.isThirdParty
+            ? row.providerName.trim() || null
+            : null,
+          provider_phone: row.isThirdParty
+            ? row.providerPhone.trim() || null
+            : null,
+          provider_notes: row.isThirdParty
+            ? row.providerNotes.trim() || null
+            : null,
           images: [...row.existingImages, ...uploaded],
         });
       }
@@ -333,7 +364,9 @@ export function EventPlanForm({ eventPlan }: EventPlanFormProps) {
             phone: phone || null,
             date,
             address,
-            description: isRichTextEmpty(description) ? null : description.trim(),
+            description: isRichTextEmpty(description)
+              ? null
+              : description.trim(),
             category_id: categoryId ? Number(categoryId) : null,
             items: itemsPayload,
           }),
@@ -348,7 +381,9 @@ export function EventPlanForm({ eventPlan }: EventPlanFormProps) {
       router.push("/event-planner");
     } catch (err) {
       setError(
-        err instanceof Error ? err.message : "Error de conexión con el backend.",
+        err instanceof Error
+          ? err.message
+          : "Error de conexión con el backend.",
       );
     } finally {
       setLoading(false);
@@ -498,10 +533,32 @@ export function EventPlanForm({ eventPlan }: EventPlanFormProps) {
 
         <div className="flex flex-col gap-4">
           <h2 className="text-xl font-semibold">Ítems del evento</h2>
-          {items.map((row, index) => (
+          {items.map((row, index) => {
+            const isCollapsed = collapsed.has(row.key);
+            return (
             <Card key={row.key}>
               <CardHeader className="flex flex-row items-center justify-between space-y-0">
-                <CardTitle className="text-base">Ítem {index + 1}</CardTitle>
+                <button
+                  type="button"
+                  className="flex min-w-0 flex-1 items-center gap-2 text-left"
+                  aria-expanded={!isCollapsed}
+                  onClick={() => toggleCollapsed(row.key)}
+                >
+                  {isCollapsed ? (
+                    <ChevronRight className="size-4 shrink-0" />
+                  ) : (
+                    <ChevronDown className="size-4 shrink-0" />
+                  )}
+                  <CardTitle className="truncate text-base">
+                    Ítem {index + 1}
+                    {row.title.trim() && `: ${row.title.trim()}`}
+                  </CardTitle>
+                  {isCollapsed && (
+                    <span className="ml-auto shrink-0 text-sm text-muted-foreground">
+                      S/. {formatMoney(parseFloat(row.price) || 0)}
+                    </span>
+                  )}
+                </button>
                 <Button
                   type="button"
                   variant="ghost"
@@ -512,13 +569,16 @@ export function EventPlanForm({ eventPlan }: EventPlanFormProps) {
                   <Trash2 className="size-4" />
                 </Button>
               </CardHeader>
+              {!isCollapsed && (
               <CardContent className="grid grid-cols-1 gap-4 sm:grid-cols-[1fr_180px]">
                 <div className="space-y-2">
                   <Label htmlFor={`item-title-${row.key}`}>Título</Label>
                   <Input
                     id={`item-title-${row.key}`}
                     value={row.title}
-                    onChange={(e) => updateItem(row.key, { title: e.target.value })}
+                    onChange={(e) =>
+                      updateItem(row.key, { title: e.target.value })
+                    }
                     placeholder="Ej. Arco de globos"
                   />
                 </div>
@@ -538,7 +598,9 @@ export function EventPlanForm({ eventPlan }: EventPlanFormProps) {
                       step={0.01}
                       placeholder="0.00"
                       value={row.price}
-                      onChange={(e) => updateItem(row.key, { price: e.target.value })}
+                      onChange={(e) =>
+                        updateItem(row.key, { price: e.target.value })
+                      }
                     />
                   </div>
                 </div>
@@ -550,10 +612,12 @@ export function EventPlanForm({ eventPlan }: EventPlanFormProps) {
                       updateItem(row.key, { isThirdParty: checked === true })
                     }
                   />
-                  <Label htmlFor={`item-third-${row.key}`}>¿Es un tercero?</Label>
+                  <Label htmlFor={`item-third-${row.key}`}>
+                    ¿Es un tercero?
+                  </Label>
                 </div>
                 {row.isThirdParty && (
-                  <div className="col-span-full grid grid-cols-1 gap-4 rounded-md border p-4 sm:grid-cols-2">
+                  <div className="col-span-full grid grid-cols-1 gap-4 sm:grid-cols-2">
                     <div className="space-y-2">
                       <Label htmlFor={`item-provider-price-${row.key}`}>
                         Precio proveedor
@@ -571,7 +635,9 @@ export function EventPlanForm({ eventPlan }: EventPlanFormProps) {
                           placeholder="0.00"
                           value={row.providerPrice}
                           onChange={(e) =>
-                            updateItem(row.key, { providerPrice: e.target.value })
+                            updateItem(row.key, {
+                              providerPrice: e.target.value,
+                            })
                           }
                         />
                       </div>
@@ -624,9 +690,24 @@ export function EventPlanForm({ eventPlan }: EventPlanFormProps) {
                   <Label>Descripción</Label>
                   <SimpleRichTextEditor
                     value={row.description}
-                    onChange={(html) => updateItem(row.key, { description: html })}
+                    onChange={(html) =>
+                      updateItem(row.key, { description: html })
+                    }
                     placeholder="Detalle del ítem..."
                   />
+                </div>
+                <div className="col-span-full space-y-2">
+                  <Label htmlFor={`item-notes-${row.key}`}>Notas</Label>
+                  <Textarea
+                    id={`item-notes-${row.key}`}
+                    rows={2}
+                    value={row.notes}
+                    onChange={(e) => updateItem(row.key, { notes: e.target.value })}
+                  />
+                  <p className="text-xs text-muted-foreground">
+                    Notas personales para ti como planificador. No aparecen en la
+                    cotización.
+                  </p>
                 </div>
                 <div className="col-span-full">
                   <ItemImages
@@ -635,12 +716,15 @@ export function EventPlanForm({ eventPlan }: EventPlanFormProps) {
                   />
                 </div>
               </CardContent>
+              )}
             </Card>
-          ))}
+            );
+          })}
           <Button
             type="button"
-            variant="outline"
-            onClick={() => setItems((rows) => [...rows, createEventPlanItemRow()])}
+            onClick={() =>
+              setItems((rows) => [...rows, createEventPlanItemRow()])
+            }
           >
             <Plus className="size-4" />
             Agregar ítem
@@ -679,7 +763,11 @@ export function EventPlanForm({ eventPlan }: EventPlanFormProps) {
         <div className="flex gap-4">
           <Button type="submit" disabled={loading}>
             <Save className="size-4" />
-            {loading ? "Guardando..." : isEdit ? "Actualizar evento" : "Guardar evento"}
+            {loading
+              ? "Guardando..."
+              : isEdit
+                ? "Actualizar evento"
+                : "Guardar evento"}
           </Button>
           <Button variant="outline" asChild>
             <Link href="/event-planner">Cancelar</Link>
