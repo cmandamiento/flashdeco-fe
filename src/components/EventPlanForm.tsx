@@ -1,11 +1,12 @@
 "use client";
 
-import { ChevronDown, ChevronRight, Loader2, Plus, Save, Trash2 } from "lucide-react";
+import { ChevronDown, ChevronRight, ChevronsDownUp, ChevronsUpDown, Loader2, Plus, Save, Trash2 } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
 import { Alert, AlertDescription } from "@/components/ui/alert";
+import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -532,7 +533,33 @@ export function EventPlanForm({ eventPlan }: EventPlanFormProps) {
         </Card>
 
         <div className="flex flex-col gap-4">
-          <h2 className="text-xl font-semibold">Ítems del evento</h2>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h2 className="text-xl font-semibold">Ítems del evento</h2>
+            {items.length > 1 && (
+              <div className="flex gap-2">
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={() => setCollapsed(new Set())}
+                >
+                  <ChevronsUpDown className="size-4" />
+                  Expandir todo
+                </Button>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={() =>
+                    setCollapsed(new Set(items.map((row) => row.key)))
+                  }
+                >
+                  <ChevronsDownUp className="size-4" />
+                  Colapsar todo
+                </Button>
+              </div>
+            )}
+          </div>
           {items.map((row, index) => {
             const isCollapsed = collapsed.has(row.key);
             return (
@@ -554,8 +581,24 @@ export function EventPlanForm({ eventPlan }: EventPlanFormProps) {
                     {row.title.trim() && `: ${row.title.trim()}`}
                   </CardTitle>
                   {isCollapsed && (
-                    <span className="ml-auto shrink-0 text-sm text-muted-foreground">
-                      S/. {formatMoney(parseFloat(row.price) || 0)}
+                    <span className="ml-auto flex shrink-0 items-center gap-2 text-sm text-muted-foreground">
+                      {row.isThirdParty && (
+                        <>
+                          <Badge variant="outline">Tercero</Badge>
+                          <span className="hidden sm:inline">
+                            Ganancia: S/.{" "}
+                            {formatMoney(
+                              itemProfit(
+                                parseFloat(row.price) || 0,
+                                parseFloat(row.providerPrice) || 0,
+                              ),
+                            )}
+                          </span>
+                        </>
+                      )}
+                      <span className="font-medium text-foreground">
+                        S/. {formatMoney(parseFloat(row.price) || 0)}
+                      </span>
                     </span>
                   )}
                 </button>
@@ -722,9 +765,10 @@ export function EventPlanForm({ eventPlan }: EventPlanFormProps) {
           })}
           <Button
             type="button"
-            onClick={() =>
-              setItems((rows) => [...rows, createEventPlanItemRow()])
-            }
+            onClick={() => {
+              setCollapsed(new Set(items.map((row) => row.key)));
+              setItems((rows) => [...rows, createEventPlanItemRow()]);
+            }}
           >
             <Plus className="size-4" />
             Agregar ítem
