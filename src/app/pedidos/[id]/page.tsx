@@ -25,6 +25,12 @@ import { API_BASE_URL } from "@/lib/config";
 import { getAuthHeaders } from "@/lib/auth";
 import { parseOrderImageList } from "@/lib/orderImages";
 import { formatMoney, parseOrderExpenses, sumExpenses } from "@/lib/orderExpenses";
+import {
+  applyBrandFooter,
+  drawBrandHeader,
+  longDate,
+  parseIsoDate,
+} from "@/lib/quotePdfBrand";
 import { RichTextContent } from "@/components/RichTextContent";
 import { cn } from "@/lib/utils";
 import {
@@ -160,16 +166,6 @@ export default function VerPedidoPage() {
     window.open(whatsappUrl, "_blank");
   };
 
-  const formatDateForPdf = (dateStr: string) => {
-    const [year, month, day] = dateStr.split("-").map(Number);
-    if (!year || !month || !day) return dateStr;
-    return `${String(day).padStart(2, "0")}/${String(month).padStart(2, "0")}/${year}`;
-  };
-
-  const sanitizePhone = (phoneNumber: string | null) => {
-    return (phoneNumber ?? "").replace(/\D/g, "");
-  };
-
   const getImageAsDataUrl = (
     url: string,
     outputFormat: "image/jpeg" | "image/png" = "image/jpeg",
@@ -215,19 +211,16 @@ export default function VerPedidoPage() {
       const pageHeight = pdf.internal.pageSize.getHeight();
       const leftX = 10;
       const topMargin = 10;
-      const bottomMargin = 12;
+      const footerH = 20;
+      const bottomMargin = footerH + 6;
       const tableWidth = pageWidth - leftX * 2;
       let y = topMargin;
-      const logoUrl = "/logo-flash.png";
 
       const rowH = 10;
-      const titleFontSize = 12;
+      const moneyRowH = 8;
+      const moneyFontSize = 10;
       const cellFontSize = 12;
       const valueXPadding = 1.5;
-      const rightColW = 55;
-      const leftColW = tableWidth - rightColW;
-      const halfLeft = leftColW / 2;
-      const labelCol = 40;
 
       const ensureSpace = (neededHeight: number) => {
         if (y + neededHeight > pageHeight - bottomMargin) {
@@ -261,84 +254,28 @@ export default function VerPedidoPage() {
         });
       };
 
-      const logoWidth = 34;
-      const logoHeight = 14;
-      const headerRowH = Math.max(rowH + 2, logoHeight + 4);
-      ensureSpace(headerRowH);
-      drawCell(
+      y = await drawBrandHeader(pdf, {
+        y,
         leftX,
-        y,
-        leftColW,
-        headerRowH,
-        "Cotización",
-        true,
-        "left",
-        titleFontSize,
-      );
-      drawCell(leftX + leftColW, y, rightColW, headerRowH, "", false);
-      try {
-        const logoDataUrl = await getImageAsDataUrl(logoUrl, "image/png");
-        const logoX = leftX + tableWidth - logoWidth - 2;
-        const logoY = y + (headerRowH - logoHeight) / 2;
-        pdf.addImage(logoDataUrl, "PNG", logoX, logoY, logoWidth, logoHeight);
-      } catch {
-        // El PDF se genera aun si no se puede cargar el logo.
-      }
-      y += headerRowH;
-
-      ensureSpace(rowH);
-      drawCell(leftX, y, labelCol, rowH, "DNI", true);
-      drawCell(
-        leftX + labelCol,
-        y,
-        tableWidth - labelCol,
-        rowH,
-        order.client_dni ?? "-",
-      );
-      y += rowH;
-
-      ensureSpace(rowH);
-      drawCell(leftX, y, labelCol, rowH, "Cliente", true);
-      drawCell(
-        leftX + labelCol,
-        y,
-        tableWidth - labelCol,
-        rowH,
-        order.clientName,
-      );
-      y += rowH;
-
-      ensureSpace(rowH);
-      const dateLabelW = 40;
-      const phoneLabelW = 35;
-      const dateValueExtraW = 12;
-      const phoneStartX = leftX + halfLeft + dateValueExtraW;
-      drawCell(leftX, y, dateLabelW, rowH, "Fecha", true);
-      drawCell(
-        leftX + dateLabelW,
-        y,
-        phoneStartX - (leftX + dateLabelW),
-        rowH,
-        formatDateForPdf(order.date),
-        false,
-        "center",
-      );
-      drawCell(phoneStartX, y, phoneLabelW, rowH, "Teléfono", true);
-      drawCell(
-        phoneStartX + phoneLabelW,
-        y,
-        leftX + tableWidth - (phoneStartX + phoneLabelW),
-        rowH,
-        sanitizePhone(order.phone) || "-",
-        false,
-        "right",
-      );
-      y += rowH;
-
-      ensureSpace(rowH);
-      drawCell(leftX, y, labelCol, rowH, "Dirección", true);
-      drawCell(leftX + labelCol, y, tableWidth - labelCol, rowH, order.address);
-      y += rowH;
+        tableWidth,
+        number: `COT-${new Date().getFullYear()}-${String(order.id).padStart(3, "0")}`,
+        issued: new Date(),
+        validityDays: 5,
+        stackCards: true,
+        compact: true,
+        client: {
+          name: order.clientName,
+          dni: order.client_dni,
+          phone: order.phone,
+        },
+        eventRows: [
+          ...(order.category
+            ? [{ label: "Temática", value: order.category.name }]
+            : []),
+          { label: "Fecha del evento", value: longDate(parseIsoDate(order.date)) },
+          { label: "Dirección", value: order.address },
+        ],
+      });
 
       if (hasRenderableDescription(order.description)) {
         const descFontSize = cellFontSize;
@@ -377,8 +314,29 @@ export default function VerPedidoPage() {
         pdf.setFontSize(cellFontSize);
       }
 
-      const imgAreaH = referenceImages.length > 1 ? 90 : 120;
-      ensureSpace(rowH);
+      const disclaimer =
+        "El adelanto confirma tu reserva y permite iniciar la preparación de tu decoración. Por ello, no es reembolsable si la cancelación se realiza dentro de las 96 horas o 4 días previos al evento.";
+      pdf.setFont("helvetica", "italic");
+      pdf.setFontSize(cellFontSize);
+      const disclaimerLines = pdf.splitTextToSize(disclaimer, tableWidth);
+      const disclaimerLineHeight = 6;
+      const disclaimerHeight = disclaimerLines.length * disclaimerLineHeight;
+      const baseImgH = referenceImages.length > 1 ? 90 : 120;
+      const minImgH = 70;
+      // La etiqueta y la primera imagen deben ir juntas: si no cabe la altura
+      // completa en la página actual, la imagen se reduce hasta un mínimo
+      // antes de saltar de página.
+      ensureSpace(rowH + minImgH);
+      // Se reserva espacio para Total / A cuenta / Pendiente y el aviso final,
+      // de modo que todo quede en la misma página que la imagen.
+      const totalsReserve = moneyRowH * 3 + 8 + disclaimerHeight + 2;
+      const firstImgH = Math.max(
+        minImgH,
+        Math.min(
+          baseImgH,
+          pageHeight - bottomMargin - (y + rowH) - totalsReserve,
+        ),
+      );
       drawCell(
         leftX,
         y,
@@ -392,13 +350,13 @@ export default function VerPedidoPage() {
       y += rowH;
 
       if (referenceImages.length === 0) {
-        ensureSpace(imgAreaH);
-        drawCell(leftX, y, tableWidth, imgAreaH, "", false);
-        y += imgAreaH;
+        drawCell(leftX, y, tableWidth, firstImgH, "", false);
+        y += firstImgH;
       } else {
         for (let i = 0; i < referenceImages.length; i++) {
+          const imgAreaH = i === 0 ? firstImgH : baseImgH;
           const gapAfter = i < referenceImages.length - 1 ? 2 : 0;
-          ensureSpace(imgAreaH + gapAfter);
+          if (i > 0) ensureSpace(imgAreaH + gapAfter);
           drawCell(leftX, y, tableWidth, imgAreaH, "", false);
           const dataUrl = await getImageAsDataUrl(referenceImages[i]);
           const imgProps = pdf.getImageProperties(dataUrl);
@@ -419,51 +377,50 @@ export default function VerPedidoPage() {
 
       const moneyLabelW = tableWidth - 55;
       const moneyValueW = 55;
-      ensureSpace(rowH * 3);
-      drawCell(leftX, y, moneyLabelW, rowH, "Total", false, "right");
+      ensureSpace(moneyRowH * 3);
+      drawCell(leftX, y, moneyLabelW, moneyRowH, "Total", false, "right", moneyFontSize);
       drawCell(
         leftX + moneyLabelW,
         y,
         moneyValueW,
-        rowH,
+        moneyRowH,
         `S/. ${order.price.toFixed(2)}`,
         false,
         "right",
+        moneyFontSize,
       );
-      y += rowH;
-      drawCell(leftX, y, moneyLabelW, rowH, "A cuenta", false, "right");
+      y += moneyRowH;
+      drawCell(leftX, y, moneyLabelW, moneyRowH, "A cuenta", false, "right", moneyFontSize);
       drawCell(
         leftX + moneyLabelW,
         y,
         moneyValueW,
-        rowH,
+        moneyRowH,
         `S/. ${(order.deposit ?? 0).toFixed(2)}`,
         false,
         "right",
+        moneyFontSize,
       );
-      y += rowH;
-      drawCell(leftX, y, moneyLabelW, rowH, "Pendiente", false, "right");
+      y += moneyRowH;
+      drawCell(leftX, y, moneyLabelW, moneyRowH, "Pendiente", false, "right", moneyFontSize);
       drawCell(
         leftX + moneyLabelW,
         y,
         moneyValueW,
-        rowH,
+        moneyRowH,
         `S/. ${(order.balance ?? 0).toFixed(2)}`,
         false,
         "right",
+        moneyFontSize,
       );
-      y += rowH + 8;
+      y += moneyRowH + 8;
 
-      const disclaimer =
-        "El adelanto confirma tu reserva y permite iniciar la preparación de tu decoración. Por ello, no es reembolsable si la cancelación se realiza dentro de las 96 horas o 4 días previos al evento.";
+      ensureSpace(disclaimerHeight);
       pdf.setFont("helvetica", "italic");
       pdf.setFontSize(cellFontSize);
-      const disclaimerLines = pdf.splitTextToSize(disclaimer, tableWidth);
-      const disclaimerLineHeight = 6;
-      const disclaimerHeight = disclaimerLines.length * disclaimerLineHeight;
-      ensureSpace(disclaimerHeight);
       pdf.text(disclaimerLines, leftX, y);
 
+      applyBrandFooter(pdf, footerH);
       pdf.save(`cotizacion-pedido-${order.id}.pdf`);
     } catch (e) {
       setError(e instanceof Error ? e.message : "No se pudo generar el PDF.");
