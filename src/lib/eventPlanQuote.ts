@@ -156,12 +156,16 @@ export async function generateEventPlanQuotePdf(plan: EventPlan) {
     const images = Array.isArray(item.images) ? item.images : [];
     const perRow = 2;
     const imgAreaH = 70;
+    // Alto mínimo útil para una fila de imágenes; si no cabe, pasa a la página siguiente.
+    const minImgH = 40;
     const hasImages = images.length > 0;
+    const pageBottom = pageHeight - bottomMargin;
 
-    // La descripción y la primera fila de imágenes van juntas (sin línea entre ellas).
+    // Título + descripción van juntos; la imagen se adapta al espacio restante
+    // (así no queda una página en blanco cuando el ítem es alto).
     const keepTogether =
-      rowH + (rich ? rich.h : 0) + (hasImages ? imgAreaH : 0);
-    ensureSpace(Math.min(keepTogether, pageHeight - topMargin - bottomMargin));
+      rowH + (rich ? rich.h : 0) + (hasImages ? minImgH : 0);
+    ensureSpace(Math.min(keepTogether, pageBottom - topMargin));
 
     // Título y precio: una sola fila, sin separador vertical.
     pdf.rect(leftX, y, tableWidth, rowH);
@@ -169,8 +173,11 @@ export async function generateEventPlanQuotePdf(plan: EventPlan) {
     drawCell(leftX + tableWidth - priceColW, y, priceColW, rowH, `S/. ${formatMoney(item.price)}`, true, "right", fontSize, { border: false });
     y += rowH;
 
+    // La descripción se une a la imagen solo si la primera fila cabe en esta página.
+    const descJoinsImage = hasImages && y + (rich?.h ?? 0) + minImgH <= pageBottom;
+
     if (rich) {
-      if (hasImages) {
+      if (descJoinsImage) {
         // Lados izquierdo y derecho; el borde inferior lo omite para unirse a la imagen.
         pdf.line(leftX, y, leftX, y + rich.h);
         pdf.line(leftX + tableWidth, y, leftX + tableWidth, y + rich.h);
@@ -183,31 +190,35 @@ export async function generateEventPlanQuotePdf(plan: EventPlan) {
 
     let firstRow = true;
     for (let k = 0; k < images.length; k += perRow) {
-      ensureSpace(imgAreaH);
+      if (pageBottom - y < minImgH) {
+        pdf.addPage();
+        y = topMargin;
+      }
+      const areaH = Math.min(imgAreaH, pageBottom - y);
       const chunk = images.slice(k, k + perRow);
       // Una sola imagen en la fila ocupa todo el ancho; dos se reparten la fila.
       const cellW = tableWidth / chunk.length;
-      const joinedToDescription = firstRow && rich != null;
+      const joinedToDescription = firstRow && rich != null && descJoinsImage;
       // Recuadro de la fila completo, sin divisor vertical entre imágenes.
       // Si continúa la descripción, se omite el borde superior.
-      pdf.line(leftX, y, leftX, y + imgAreaH);
-      pdf.line(leftX + tableWidth, y, leftX + tableWidth, y + imgAreaH);
-      pdf.line(leftX, y + imgAreaH, leftX + tableWidth, y + imgAreaH);
+      pdf.line(leftX, y, leftX, y + areaH);
+      pdf.line(leftX + tableWidth, y, leftX + tableWidth, y + areaH);
+      pdf.line(leftX, y + areaH, leftX + tableWidth, y + areaH);
       if (!joinedToDescription) pdf.line(leftX, y, leftX + tableWidth, y);
       for (let c = 0; c < chunk.length; c++) {
         const x = leftX + c * cellW;
         try {
           const dataUrl = await getImageAsDataUrl(chunk[c]);
           const props = pdf.getImageProperties(dataUrl);
-          const ratio = Math.min((cellW - 6) / props.width, (imgAreaH - 6) / props.height);
+          const ratio = Math.min((cellW - 6) / props.width, (areaH - 6) / props.height);
           const w = props.width * ratio;
           const h = props.height * ratio;
-          pdf.addImage(dataUrl, "JPEG", x + (cellW - w) / 2, y + (imgAreaH - h) / 2, w, h);
+          pdf.addImage(dataUrl, "JPEG", x + (cellW - w) / 2, y + (areaH - h) / 2, w, h);
         } catch {
           // Si una imagen falla, se deja el recuadro vacío.
         }
       }
-      y += imgAreaH;
+      y += areaH;
       firstRow = false;
     }
   }
