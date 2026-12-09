@@ -55,6 +55,8 @@ function formatDate(dateStr: string) {
   });
 }
 
+const MAX_UPCOMING = 3;
+
 const NOTIFICATION_SHOWN_KEY = "decorapp_event_notification_shown";
 
 function showBrowserNotification(
@@ -280,7 +282,7 @@ export default function HomePage() {
             </CardContent>
           ) : (
             <div className="divide-y">
-              {upcomingOrders.map((order) => (
+              {upcomingOrders.slice(0, MAX_UPCOMING).map((order) => (
                 <Link
                   key={order.id}
                   href={`/pedidos/${order.id}`}
@@ -296,6 +298,11 @@ export default function HomePage() {
             </div>
           )}
         </Card>
+        <div className="mt-3 flex justify-center">
+          <Button variant="outline" asChild>
+            <Link href="/calendario">Ver todos</Link>
+          </Button>
+        </div>
       </div>
 
       <p className="mb-6 text-muted-foreground">

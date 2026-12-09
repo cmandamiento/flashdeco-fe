@@ -1,5 +1,6 @@
 import Image from "next/image";
 import {
+  CalendarDays,
   Images,
   Landmark,
   LayoutGrid,
@@ -14,6 +15,7 @@ import {
 export type NavActionIconKey =
   | "crear"
   | "listar"
+  | "calendario"
   | "categorias"
   | "clientes"
   | "finanzas"
@@ -33,6 +35,7 @@ export type NavAction = {
 const NAV_ICON_IMAGES: Record<NavActionIconKey, string> = {
   crear: "/icons/crear.webp",
   listar: "/icons/pedidos.webp",
+  calendario: "/icons/calendar.webp",
   categorias: "/icons/categorias.webp",
   clientes: "/icons/clientes.webp",
   finanzas: "/icons/finanzas.webp",
@@ -45,6 +48,7 @@ const NAV_ICON_IMAGES: Record<NavActionIconKey, string> = {
 export const NAV_ICONS: Record<NavActionIconKey, React.ReactNode> = {
   crear: <ShoppingCart className="size-5" />,
   listar: <List className="size-5" />,
+  calendario: <CalendarDays className="size-5" />,
   categorias: <LayoutGrid className="size-5" />,
   clientes: <Users className="size-5" />,
   finanzas: <Landmark className="size-5" />,
@@ -74,6 +78,12 @@ export const NAV_ACTIONS: NavAction[] = [
     href: "/listar-pedidos",
     description: "Consulta el listado de pedidos existentes",
     iconKey: "listar",
+  },
+  {
+    title: "Calendario",
+    href: "/calendario",
+    description: "Revisa los eventos de cada mes",
+    iconKey: "calendario",
   },
   {
     title: "Gestión de temáticas",
