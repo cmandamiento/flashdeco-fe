@@ -180,6 +180,34 @@ async function createDocument(provider: Provider) {
     }
   };
 
+  /** Cuadro de la sección "Servicios contratados". */
+  const servicesTable = (items: EventDocumentItem[], total: number) => {
+    const widths = [width - 85, 15, 35, 35];
+    const row = (cells: string[], bold = false) => {
+      pdf.setFont("helvetica", bold ? "bold" : "normal");
+      pdf.setFontSize(FONT);
+      const name = pdf.splitTextToSize(cells[0], widths[0] - 4) as string[];
+      const rowH = name.length * LINE + 2.2;
+      ensure(rowH);
+      pdf.setDrawColor(180, 180, 180);
+      pdf.setLineWidth(0.2);
+      let x = LEFT;
+      widths.forEach((w, i) => {
+        pdf.rect(x, y, w, rowH);
+        if (i === 0) pdf.text(name, x + 2, y + 4.7);
+        else pdf.text(cells[i], x + w - 2, y + 4.7, { align: "right" });
+        x += w;
+      });
+      y += rowH;
+    };
+    row(["Descripción", "Cant.", "P. unitario", "Subtotal"], true);
+    for (const item of items) {
+      row([item.title, "1", money(item.price), money(item.price)]);
+    }
+    row(["TOTAL", "", "", money(total)], true);
+    gap(4);
+  };
+
   const penaltyTable = (total: number) => {
     table([
       ["Anticipación de la cancelación", "Penalidad"],
@@ -234,6 +262,7 @@ async function createDocument(provider: Provider) {
     ensure,
     table,
     services,
+    servicesTable,
     penaltyTable,
     signatures,
     save,
@@ -276,11 +305,7 @@ export async function generateContractPdf(plan: EventPlan) {
 
   for (const block of CONTRACT_TEMPLATE.trim().split(/\n\s*\n/)) {
     if (block === "{{servicios}}") {
-      if (hasRenderableDescription(contract.description)) {
-        doc.html(contract.description!);
-        doc.gap();
-      }
-      await doc.services(contract.items);
+      doc.servicesTable(contract.items, contract.total);
       continue;
     }
     if (block === "{{tabla_penalidades}}") {

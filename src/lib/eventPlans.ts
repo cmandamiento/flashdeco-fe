@@ -255,7 +255,7 @@ export async function eventPlanAction(
   return data;
 }
 
-/** Tabla de la cláusula sexta del contrato. */
+/** Tabla de la sección 4 del contrato. */
 export const PENALTY_TIERS = [
   { minDays: 30, label: "30 días o más", percent: 25, upTo: false },
   { minDays: 15, label: "Entre 15 y 29 días", percent: 40, upTo: false },

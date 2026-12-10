@@ -309,7 +309,7 @@ export function EventPlanForm({
     }
   };
 
-  // Cláusula quinta: cambios hasta 7 días antes del evento (se avisa, no se impide).
+  // Sección 4 del contrato: cambios hasta 7 días antes del evento (se avisa, no se impide).
   const lateForChanges =
     status === "CONTRACT" && daysBetween(todayIso(), eventPlan!.date) < 7;
 
@@ -424,9 +424,20 @@ export function EventPlanForm({
       setError("Agrega al menos un ítem al evento.");
       return;
     }
-    const invalid = filledItems.findIndex((row) => !row.title.trim());
-    if (invalid !== -1) {
-      setError(`El ítem ${invalid + 1} necesita un título.`);
+    const invalid = filledItems.find((row) => !row.title.trim());
+    if (invalid) {
+      // El número es el que se ve en pantalla, contando los ítems vacíos.
+      setError(`El ítem ${items.indexOf(invalid) + 1} necesita un título.`);
+      // Se abre el ítem y se lleva el cursor al campo que falta.
+      setCollapsed((prev) => {
+        const next = new Set(prev);
+        next.delete(invalid.key);
+        return next;
+      });
+      setTimeout(
+        () => document.getElementById(`item-title-${invalid.key}`)?.focus(),
+        50,
+      );
       return;
     }
 

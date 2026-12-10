@@ -194,7 +194,7 @@ export function EventPlanStatusPanel({
     title: "Cancelar evento",
     help:
       status === "CONTRACT"
-        ? "Se aplica la penalidad de la cláusula sexta. Puedes ajustar el monto."
+        ? "Se aplica la penalidad de la sección 4 del contrato. Puedes ajustar el monto."
         : "La cotización quedará descartada.",
   };
   const backToQuote: Action = {
