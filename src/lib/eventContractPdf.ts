@@ -1,9 +1,7 @@
 import { jsPDF } from "jspdf";
-import {
-  CONTRACT_TEMPLATE,
-  PROVIDER_DNI,
-  PROVIDER_NAME,
-} from "@/lib/contractTemplate";
+import { getAuthHeaders } from "@/lib/auth";
+import { API_BASE_URL } from "@/lib/config";
+import { CONTRACT_TEMPLATE } from "@/lib/contractTemplate";
 import {
   daysBetween,
   documentNumber,
@@ -46,8 +44,27 @@ const money = (value: number) => `S/ ${formatMoney(value)}`;
 const contractNumber = (plan: EventPlan) =>
   documentNumber("CON", plan.contract!.issued_at.slice(0, 4), plan.id);
 
+type Provider = {
+  name: string;
+  dni: string;
+  address: string;
+  bank_account: string;
+  cci: string;
+  yape: string;
+};
+
+/** Datos del prestador; sin ellos no se genera ningún documento. */
+async function getProvider(): Promise<Provider> {
+  const res = await fetch(`${API_BASE_URL}/contract/provider`, {
+    headers: getAuthHeaders(),
+    credentials: "omit",
+  });
+  if (!res.ok) throw new Error("No se pudieron cargar los datos del contrato.");
+  return res.json();
+}
+
 /** Documento A4 con salto de página automático. */
-async function createDocument() {
+async function createDocument(provider: Provider) {
   const pdf = new jsPDF({ unit: "mm", format: "a4" });
   const width = pdf.internal.pageSize.getWidth() - LEFT * 2;
   const bottom = pdf.internal.pageSize.getHeight() - FOOTER_H - 6;
@@ -178,7 +195,7 @@ async function createDocument() {
     y += 22;
     const colW = width / 2 - 8;
     [
-      ["EL PRESTADOR", PROVIDER_NAME, PROVIDER_DNI],
+      ["EL PRESTADOR", provider.name, provider.dni],
       ["EL CLIENTE", clientName, clientDni],
     ].forEach(([role, name, dni], i) => {
       const x = LEFT + i * (colW + 16);
@@ -226,8 +243,15 @@ async function createDocument() {
 export async function generateContractPdf(plan: EventPlan) {
   const contract = plan.contract;
   if (!contract) throw new Error("Este evento no tiene contrato.");
-  const doc = await createDocument();
+  const provider = await getProvider();
+  const doc = await createDocument(provider);
   const values: Record<string, string> = {
+    prestador: provider.name,
+    prestador_dni: provider.dni,
+    prestador_domicilio: provider.address,
+    cuenta_bcp: provider.bank_account,
+    cci: provider.cci,
+    yape: provider.yape,
     numero: contractNumber(plan),
     fecha_emision: date(contract.issued_at),
     cliente: contract.client_name,
@@ -297,7 +321,8 @@ export async function generateAddendumPdf(
 ) {
   const contract = plan.contract;
   if (!contract) throw new Error("Este evento no tiene contrato.");
-  const doc = await createDocument();
+  const provider = await getProvider();
+  const doc = await createDocument(provider);
   const number = contractNumber(plan);
   const difference = addendum.total - addendum.previous_total;
 
@@ -308,7 +333,7 @@ export async function generateAddendumPdf(
   );
   doc.paragraph(`**Fecha de emisión:** ${date(addendum.issued_at)}`);
   doc.paragraph(
-    `Entre **${PROVIDER_NAME}** (EL PRESTADOR), con DNI N.º ${PROVIDER_DNI}, y **${contract.client_name}** (EL CLIENTE), con DNI N.º ${contract.client_dni}, se acuerdan los siguientes cambios al contrato ${number} del ${date(contract.issued_at)}.`,
+    `Entre **${provider.name}** (EL PRESTADOR), con DNI N.º ${provider.dni}, y **${contract.client_name}** (EL CLIENTE), con DNI N.º ${contract.client_dni}, se acuerdan los siguientes cambios al contrato ${number} del ${date(contract.issued_at)}.`,
   );
 
   if (addendum.added.length > 0) {

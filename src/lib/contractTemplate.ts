@@ -1,6 +1,5 @@
 // Generado a partir de contract.md. Las {{llaves}} se reemplazan al crear el PDF.
-export const PROVIDER_NAME = "PILAR REICHELL CHINCHAY LUCAS";
-export const PROVIDER_DNI = "74320441";
+// Los datos del prestador no van aquí: los entrega el backend (ContractController).
 
 export const CONTRACT_TEMPLATE = `# CONTRATO DE PRESTACIÓN DE SERVICIOS DE EVENTOS
 
@@ -11,8 +10,8 @@ export const CONTRACT_TEMPLATE = `# CONTRATO DE PRESTACIÓN DE SERVICIOS DE EVEN
 Mediante el presente documento se celebra el Contrato de
 Prestación de Servicios entre:
 
-**EL PRESTADOR:** PILAR REICHELL CHINCHAY LUCAS, identificado(a) con
-DNI N.º 74320441, con domicilio en Av. Centenario #1177 - Segundo piso, en
+**EL PRESTADOR:** {{prestador}}, identificado(a) con
+DNI N.º {{prestador_dni}}, con domicilio en {{prestador_domicilio}}, en
 adelante denominado EL PRESTADOR.
 
 **EL CLIENTE:** {{cliente}}, identificado(a) con
@@ -70,11 +69,11 @@ del adelanto.
 
 Los pagos realizados deberán efectuarse mediante los
 siguientes medios de pago autorizados por EL PRESTADOR,
-todos a nombre de PILAR REICHELL CHINCHAY LUCAS:
+todos a nombre de {{prestador}}:
 
-- **Cuenta BCP en soles:** 33593023740090
-- **Cuenta interbancaria (CCI):** 00233519302374009085
-- **Yape:** 921338812
+- **Cuenta BCP en soles:** {{cuenta_bcp}}
+- **Cuenta interbancaria (CCI):** {{cci}}
+- **Yape:** {{yape}}
 
 En caso de incumplimiento de los plazos de pago,
 EL PRESTADOR podrá suspender la ejecución de los servicios,
