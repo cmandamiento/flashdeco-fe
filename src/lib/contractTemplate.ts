@@ -37,6 +37,12 @@ Los servicios adicionales serán cotizados por separado y deberán ser aprobados
 
 La reserva será efectiva una vez firmado el contrato y recibido el adelanto.
 
+Los pagos se realizarán a los siguientes medios, todos a nombre de {{prestador}}:
+
+- **Cuenta BCP en soles:** {{cuenta_bcp}}
+- **Cuenta interbancaria (CCI):** {{cci}}
+- **Yape:** {{yape}}
+
 El incumplimiento de los pagos podrá ocasionar la suspensión o cancelación del servicio, previa comunicación y otorgamiento de un plazo razonable para regularizar el pago.
 
 ## 4. CAMBIOS, CANCELACIONES Y REPROGRAMACIONES
