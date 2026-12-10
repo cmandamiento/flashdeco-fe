@@ -18,6 +18,11 @@ export function getImageAsDataUrl(
         reject(new Error("No se pudo procesar la imagen referencial."));
         return;
       }
+      // JPEG no tiene transparencia: sin fondo blanco saldría negro.
+      if (outputFormat !== "image/png") {
+        ctx.fillStyle = "#fff";
+        ctx.fillRect(0, 0, canvas.width, canvas.height);
+      }
       ctx.drawImage(img, 0, 0);
       resolve(
         outputFormat === "image/png"

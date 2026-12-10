@@ -143,6 +143,42 @@ async function createDocument(provider: Provider) {
     gap(4);
   };
 
+  /** Imágenes referenciales, tres por fila. */
+  const pictures = async (
+    urls: string[],
+    onRow?: (height: number) => void,
+    inset = 0,
+  ) => {
+    const cellW = (width - inset * 2) / 3;
+    for (let k = 0; k < urls.length; k += 3) {
+      const row = [];
+      for (const [column, url] of urls.slice(k, k + 3).entries()) {
+        try {
+          const data = await getImageAsDataUrl(url);
+          const props = pdf.getImageProperties(data);
+          const ratio = Math.min((cellW - 4) / props.width, 38 / props.height);
+          row.push({
+            data,
+            column,
+            w: props.width * ratio,
+            h: props.height * ratio,
+          });
+        } catch {
+          // El documento se genera aunque una imagen falle.
+        }
+      }
+      if (row.length === 0) continue;
+      // La fila mide lo que su imagen más alta.
+      const rowH = Math.max(...row.map((image) => image.h)) + 4;
+      ensure(rowH);
+      onRow?.(rowH);
+      for (const { data, column, w, h } of row) {
+        pdf.addImage(data, "JPEG", LEFT + inset + column * cellW, y + 2, w, h);
+      }
+      y += rowH;
+    }
+  };
+
   const services = async (items: EventDocumentItem[]) => {
     for (const [index, item] of items.entries()) {
       ensure(LINE * 3);
@@ -151,46 +187,27 @@ async function createDocument(provider: Provider) {
         html(item.description!, 4);
         gap();
       }
-      const cellW = width / 3;
-      const cellH = 42;
-      for (let k = 0; k < item.images.length; k += 3) {
-        ensure(cellH);
-        for (const [c, url] of item.images.slice(k, k + 3).entries()) {
-          try {
-            const data = await getImageAsDataUrl(url);
-            const props = pdf.getImageProperties(data);
-            const ratio = Math.min(
-              (cellW - 4) / props.width,
-              (cellH - 4) / props.height,
-            );
-            pdf.addImage(
-              data,
-              "JPEG",
-              LEFT + c * cellW,
-              y + 2,
-              props.width * ratio,
-              props.height * ratio,
-            );
-          } catch {
-            // El documento se genera aunque una imagen falle.
-          }
-        }
-        y += cellH;
-      }
+      await pictures(item.images);
     }
   };
 
-  /** Cuadro de la sección "Servicios contratados". */
-  const servicesTable = (items: EventDocumentItem[], total: number) => {
+  /**
+   * Cuadro de la sección "Servicios contratados": cada ítem lleva debajo su
+   * descripción y sus imágenes referenciales.
+   */
+  const servicesTable = async (items: EventDocumentItem[], total: number) => {
     const widths = [width - 85, 15, 35, 35];
-    const row = (cells: string[], bold = false) => {
+    const border = () => {
+      pdf.setDrawColor(180, 180, 180);
+      pdf.setLineWidth(0.2);
+    };
+    const row = (cells: string[], bold = false, keepWithNext = 0) => {
       pdf.setFont("helvetica", bold ? "bold" : "normal");
       pdf.setFontSize(FONT);
       const name = pdf.splitTextToSize(cells[0], widths[0] - 4) as string[];
       const rowH = name.length * LINE + 2.2;
-      ensure(rowH);
-      pdf.setDrawColor(180, 180, 180);
-      pdf.setLineWidth(0.2);
+      ensure(rowH + keepWithNext);
+      border();
       let x = LEFT;
       widths.forEach((w, i) => {
         pdf.rect(x, y, w, rowH);
@@ -200,9 +217,50 @@ async function createDocument(provider: Provider) {
       });
       y += rowH;
     };
+    // Bordes laterales de un tramo del detalle; se llama tras `ensure`.
+    const sides = (height: number) => {
+      border();
+      // Al empezar una página se cierra el cuadro por arriba.
+      if (y === TOP) pdf.line(LEFT, y, LEFT + width, y);
+      pdf.line(LEFT, y, LEFT, y + height);
+      pdf.line(LEFT + width, y, LEFT + width, y + height);
+    };
+    const space = (height: number) => {
+      ensure(height);
+      sides(height);
+      y += height;
+    };
+
     row(["Descripción", "Cant.", "P. unitario", "Subtotal"], true);
     for (const item of items) {
-      row([item.title, "1", money(item.price), money(item.price)]);
+      const described = hasRenderableDescription(item.description);
+      const detailed = described || item.images.length > 0;
+      // El título no debe quedar solo al final de una página.
+      row(
+        [item.title, "1", money(item.price), money(item.price)],
+        detailed,
+        described ? LINE * 3 : item.images.length > 0 ? 44 : 0,
+      );
+      if (!detailed) continue;
+      space(1.5);
+      if (described) {
+        pdf.setFontSize(FONT);
+        for (const line of buildPdfLinesFromHtml(
+          item.description!,
+          pdf,
+          width - 8,
+          FONT,
+        )) {
+          ensure(LINE);
+          sides(LINE);
+          drawPdfRichTextLine(pdf, LEFT + 4, y + 3.4, line, FONT);
+          y += LINE;
+        }
+      }
+      await pictures(item.images, sides, 2);
+      space(1.5);
+      border();
+      pdf.line(LEFT, y, LEFT + width, y);
     }
     row(["TOTAL", "", "", money(total)], true);
     gap(4);
@@ -303,9 +361,13 @@ export async function generateContractPdf(plan: EventPlan) {
     total: formatMoney(contract.total),
   };
 
-  for (const block of CONTRACT_TEMPLATE.trim().split(/\n\s*\n/)) {
+  const blocks = CONTRACT_TEMPLATE.trim().split(/\n\s*\n/);
+  // El último título, su texto y las firmas van en la misma página.
+  const closing = blocks.findLastIndex((block) => block.startsWith("## "));
+  for (const [index, block] of blocks.entries()) {
+    if (index === closing) doc.ensure(75);
     if (block === "{{servicios}}") {
-      doc.servicesTable(contract.items, contract.total);
+      await doc.servicesTable(contract.items, contract.total);
       continue;
     }
     if (block === "{{tabla_penalidades}}") {
@@ -421,6 +483,8 @@ export async function generateAddendumPdf(
       : "El saldo pendiente se abonará al aprobar la presente adenda.",
   );
 
+  // El título no se separa de su tabla.
+  doc.ensure(50);
   doc.heading("Penalidad por cancelación sobre el nuevo total");
   doc.penaltyTable(addendum.total);
   // El cierre y las firmas van juntos.
