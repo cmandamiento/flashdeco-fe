@@ -5,6 +5,11 @@ import { useCallback, useEffect, useState } from "react";
 import { Eye } from "lucide-react";
 import { API_BASE_URL } from "@/lib/config";
 import { getAuthHeaders } from "@/lib/auth";
+import {
+  paidAmount,
+  providerCost,
+  type EventPlan,
+} from "@/lib/eventPlans";
 import { formatMoney, parseOrderExpenses, sumExpenses } from "@/lib/orderExpenses";
 import { PageHeader } from "@/components/PageHeader";
 import { Button } from "@/components/ui/button";
@@ -42,7 +47,36 @@ type Order = {
   expenses_total?: number;
   net_profit?: number;
   category: { id: number; name: string; description: string | null } | null;
+  /** Evento del planner: finalizado, o cancelado con adelantos retenidos. */
+  plan?: "finished" | "cancelled";
 };
+
+function planToRow(plan: EventPlan): Order {
+  const cancelled = plan.status === "CANCELLED";
+  // Cancelado: solo lo que se retiene; el resto se devuelve.
+  const price = cancelled
+    ? Math.min(paidAmount(plan), plan.penalty ?? 0)
+    : plan.total;
+  const expenses = cancelled ? 0 : providerCost(plan);
+  return {
+    id: plan.id,
+    clientName: plan.clientName,
+    phone: plan.phone,
+    date: plan.date,
+    address: plan.address,
+    description: plan.description,
+    price,
+    deposit: null,
+    balance: null,
+    status: "COMPLETE",
+    reference: null,
+    result: null,
+    expenses_total: expenses,
+    net_profit: price - expenses,
+    category: plan.category,
+    plan: cancelled ? "cancelled" : "finished",
+  };
+}
 
 const MONTHES = [
   { value: 1, label: "Enero" },
@@ -81,16 +115,34 @@ export default function FinanzasPage() {
     setLoading(true);
     setError("");
     try {
-      const res = await fetch(
-        `${API_BASE_URL}/orders?month=${month}&year=${year}&status=COMPLETE`,
-        {
-          headers: getAuthHeaders(),
-          credentials: "omit",
-        },
+      const options = {
+        headers: getAuthHeaders(),
+        credentials: "omit" as const,
+      };
+      const [res, plansRes] = await Promise.all([
+        fetch(
+          `${API_BASE_URL}/orders?month=${month}&year=${year}&status=COMPLETE`,
+          options,
+        ),
+        fetch(`${API_BASE_URL}/event-plans`, options),
+      ]);
+      // Un total incompleto engañaría: si falla cualquiera, se muestra el error.
+      if (!res.ok || !plansRes.ok) throw new Error("Error al cargar los datos");
+      const data: Order[] = await res.json();
+      const plans: EventPlan[] = await plansRes.json();
+      const period = `${year}-${String(month).padStart(2, "0")}`;
+      const planRows = plans
+        .filter(
+          (p) =>
+            p.date.startsWith(period) &&
+            (p.status === "FINISHED" ||
+              (p.status === "CANCELLED" &&
+                Math.min(paidAmount(p), p.penalty ?? 0) > 0)),
+        )
+        .map(planToRow);
+      setOrders(
+        [...data, ...planRows].sort((a, b) => b.date.localeCompare(a.date)),
       );
-      if (!res.ok) throw new Error("Error al cargar pedidos");
-      const data = await res.json();
-      setOrders(Array.isArray(data) ? data : []);
     } catch (e) {
       setError(e instanceof Error ? e.message : "Error de conexión");
     } finally {
@@ -128,7 +180,7 @@ export default function FinanzasPage() {
     <div className="mx-auto max-w-6xl p-6">
       <PageHeader
         title="Finanzas"
-        description="Reporte de pedidos completados por mes"
+        description="Pedidos y eventos completados por mes"
         backHref="/"
       />
 
@@ -199,7 +251,7 @@ export default function FinanzasPage() {
                         colSpan={8}
                         className="py-8 text-center text-muted-foreground"
                       >
-                        No hay pedidos completados en {MONTHES[month - 1]?.label}{" "}
+                        No hay ingresos en {MONTHES[month - 1]?.label}{" "}
                         {year}
                       </TableCell>
                     </TableRow>
@@ -209,11 +261,20 @@ export default function FinanzasPage() {
                         const expensesTotal = orderExpensesTotal(row);
                         const net = orderNetProfit(row);
                         return (
-                          <TableRow key={row.id}>
+                          <TableRow key={`${row.plan ?? "order"}-${row.id}`}>
                             <TableCell className="text-center text-muted-foreground">
                               {index + 1}
                             </TableCell>
-                            <TableCell>{row.clientName}</TableCell>
+                            <TableCell>
+                              {row.clientName}
+                              {row.plan && (
+                                <span className="block text-xs text-violet-700">
+                                  {row.plan === "cancelled"
+                                    ? "Event planner · penalidad por cancelación"
+                                    : "Event planner"}
+                                </span>
+                              )}
+                            </TableCell>
                             <TableCell>{formatDate(row.date)}</TableCell>
                             <TableCell>{row.category?.name ?? "—"}</TableCell>
                             <TableCell className="text-right">
@@ -227,7 +288,13 @@ export default function FinanzasPage() {
                             </TableCell>
                             <TableCell className="text-right">
                               <Button variant="outline" size="sm" asChild>
-                                <Link href={`/pedidos/${row.id}`}>
+                                <Link
+                                  href={
+                                    row.plan
+                                      ? `/event-planner/${row.id}`
+                                      : `/pedidos/${row.id}`
+                                  }
+                                >
                                   <Eye className="size-4" />
                                   Ver
                                 </Link>

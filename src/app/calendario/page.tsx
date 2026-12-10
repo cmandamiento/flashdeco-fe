@@ -28,7 +28,7 @@ type Order = {
   category: { name: string } | null;
 };
 
-type EventKind = "pending" | "complete" | "plan";
+type EventKind = "pending" | "complete" | "quote" | "contract";
 
 type CalendarEvent = {
   key: string;
@@ -65,14 +65,19 @@ const KINDS: Record<EventKind, { label: string; chip: string; dot: string }> = {
     dot: "bg-amber-500",
   },
   complete: {
-    label: "Pedido completado",
+    label: "Completado",
     chip: "bg-green-100 text-green-800",
     dot: "bg-green-600",
   },
-  plan: {
-    label: "Event planner",
+  quote: {
+    label: "Cotización",
     chip: "bg-violet-100 text-violet-800",
     dot: "bg-violet-500",
+  },
+  contract: {
+    label: "Contrato",
+    chip: "bg-sky-100 text-sky-800",
+    dot: "bg-sky-500",
   },
 };
 
@@ -187,13 +192,19 @@ function CalendarioContent() {
       // El endpoint no filtra por mes.
       for (const plan of data.plans) {
         if (!plan.date.startsWith(requestKey)) continue;
+        if (plan.status === "CANCELLED") continue;
         events.push({
           key: `plan-${plan.id}`,
           date: plan.date,
           title: plan.title,
           detail: plan.clientName,
           href: `/event-planner/${plan.id}`,
-          kind: "plan",
+          kind:
+            plan.status === "FINISHED"
+              ? "complete"
+              : plan.status === "CONTRACT"
+                ? "contract"
+                : "quote",
         });
       }
     }

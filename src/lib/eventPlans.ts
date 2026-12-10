@@ -1,4 +1,99 @@
+import { getAuthHeaders } from "@/lib/auth";
+import { API_BASE_URL } from "@/lib/config";
+
+export type EventStatus = "QUOTE" | "CONTRACT" | "FINISHED" | "CANCELLED";
+
+export const EVENT_STATUS: Record<
+  EventStatus,
+  { label: string; className: string }
+> = {
+  QUOTE: {
+    label: "Cotización",
+    className: "border-violet-400 bg-violet-50 text-violet-700",
+  },
+  CONTRACT: {
+    label: "Contrato",
+    className: "border-sky-500 bg-sky-50 text-sky-700",
+  },
+  FINISHED: {
+    label: "Finalizado",
+    className: "border-green-600 bg-green-50 text-green-700",
+  },
+  CANCELLED: {
+    label: "Cancelado",
+    className: "border-destructive bg-destructive/10 text-destructive",
+  },
+};
+
+export type EventSchedule = {
+  start: string;
+  end: string;
+  setup: string;
+  teardown: string;
+  setup_date: string;
+  teardown_date: string;
+};
+
+/** Suma días a una fecha AAAA-MM-DD. */
+export const addDays = (date: string, days: number) =>
+  new Date(Date.parse(date) + days * 86_400_000).toISOString().slice(0, 10);
+
+export type EventDocumentItem = {
+  id: string;
+  title: string;
+  description: string | null;
+  price: number;
+  images: string[];
+  void_reason?: string | null;
+};
+
+/** Copia de lo firmado: el contrato se descarga igual aunque luego haya cambios. */
+export type EventContract = {
+  issued_at: string;
+  title: string;
+  category: string | null;
+  description: string | null;
+  client_name: string;
+  client_dni: string;
+  client_phone: string | null;
+  client_address: string;
+  guests: number;
+  date: string;
+  address: string;
+  schedule: EventSchedule;
+  items: EventDocumentItem[];
+  total: number;
+};
+
+export type EventAddendum = {
+  number: number;
+  issued_at: string;
+  added: EventDocumentItem[];
+  removed: EventDocumentItem[];
+  moved: boolean;
+  previous: { date: string; address: string; schedule: EventSchedule };
+  date: string;
+  address: string;
+  schedule: EventSchedule;
+  previous_total: number;
+  total: number;
+  paid: number;
+};
+
+export type EventPayment = {
+  id: string;
+  amount: number;
+  date: string;
+  note: string | null;
+};
+
 export type EventPlanItem = {
+  id?: string;
+  /** Fecha en que se agregó como adicional a un contrato. */
+  added_at?: string | null;
+  /** Un ítem anulado se conserva, pero no suma ni sale en el PDF. */
+  voided_at?: string | null;
+  void_reason?: string | null;
   title: string;
   description: string | null;
   /** Precio al cliente. */
@@ -30,11 +125,28 @@ export type EventPlan = {
   items: EventPlanItem[];
   total: number;
   created_at: string | null;
+  status?: EventStatus;
+  payments?: EventPayment[];
+  cancel_reason?: string | null;
+  schedule?: EventSchedule | null;
+  contract?: EventContract | null;
+  addendums?: EventAddendum[];
+  /** Ítems que ya figuran en el contrato o en una adenda. */
+  agreed_ids?: string[];
+  /** Hay cambios que todavía no están en una adenda. */
+  pending_changes?: boolean;
+  penalty?: number | null;
+  cancel_date?: string | null;
 };
 
 /** Estado de un ítem en el formulario (precio como texto, imágenes nuevas sin subir). */
 export type EventPlanItemRow = {
   key: string;
+  /** Presente si el ítem ya está guardado. */
+  id: string | null;
+  addedAt: string | null;
+  voidedAt: string | null;
+  voidReason: string | null;
   title: string;
   description: string;
   price: string;
@@ -52,6 +164,10 @@ export type EventPlanItemRow = {
 export function createEventPlanItemRow(): EventPlanItemRow {
   return {
     key: `${Date.now()}-${Math.random().toString(36).slice(2, 9)}`,
+    id: null,
+    addedAt: null,
+    voidedAt: null,
+    voidReason: null,
     title: "",
     description: "",
     price: "",
@@ -70,6 +186,10 @@ export function createEventPlanItemRow(): EventPlanItemRow {
 export function eventPlanItemsToRows(items: EventPlanItem[]): EventPlanItemRow[] {
   return items.map((item) => ({
     ...createEventPlanItemRow(),
+    id: item.id ?? null,
+    addedAt: item.added_at ?? null,
+    voidedAt: item.voided_at ?? null,
+    voidReason: item.void_reason ?? null,
     title: item.title,
     description: item.description ?? "",
     price: String(item.price),
@@ -93,3 +213,76 @@ export function itemProfit(clientPrice: number, providerPrice: number): number {
 export function profitPercent(clientPrice: number, providerPrice: number): number | null {
   return providerPrice > 0 ? ((clientPrice - providerPrice) / providerPrice) * 100 : null;
 }
+
+export const paidAmount = (plan: EventPlan) =>
+  (plan.payments ?? []).reduce((sum, p) => sum + p.amount, 0);
+
+/** Nunca negativo: los adelantos no se devuelven. */
+export const balanceOf = (plan: EventPlan) =>
+  Math.max(0, Math.round((plan.total - paidAmount(plan)) * 100) / 100);
+
+export const activeItems = (plan: EventPlan) =>
+  plan.items.filter((item) => !item.voided_at);
+
+export const providerCost = (plan: EventPlan) =>
+  activeItems(plan).reduce(
+    (sum, item) =>
+      sum + (item.is_third_party ? (item.provider_price ?? 0) : 0),
+    0,
+  );
+
+export function todayIso(): string {
+  const d = new Date();
+  const pad = (n: number) => String(n).padStart(2, "0");
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+}
+
+/** Acción sobre un evento (pagos, estado, etc.). Devuelve el evento actualizado. */
+export async function eventPlanAction(
+  id: number,
+  path: string,
+  body?: unknown,
+  method: "POST" | "DELETE" = "POST",
+): Promise<EventPlan> {
+  const res = await fetch(`${API_BASE_URL}/event-plans/${id}/${path}`, {
+    method,
+    headers: { "Content-Type": "application/json", ...getAuthHeaders() },
+    credentials: "omit",
+    body: body === undefined ? undefined : JSON.stringify(body),
+  });
+  const data = await res.json().catch(() => null);
+  if (!res.ok) throw new Error(data?.detail || "No se pudo completar la acción");
+  return data;
+}
+
+/** Tabla de la cláusula sexta del contrato. */
+export const PENALTY_TIERS = [
+  { minDays: 30, label: "30 días o más", percent: 25, upTo: false },
+  { minDays: 15, label: "Entre 15 y 29 días", percent: 40, upTo: false },
+  { minDays: 7, label: "Entre 7 y 14 días", percent: 75, upTo: false },
+  { minDays: -Infinity, label: "Menos de 7 días", percent: 100, upTo: true },
+];
+
+export function daysBetween(from: string, to: string): number {
+  return Math.round((Date.parse(to) - Date.parse(from)) / 86_400_000);
+}
+
+export const penaltyAmount = (total: number, percent: number) =>
+  Math.round(total * percent) / 100;
+
+export function suggestedPenalty(
+  total: number,
+  eventDate: string,
+  noticeDate: string,
+): number {
+  const days = daysBetween(noticeDate, eventDate);
+  const tier = PENALTY_TIERS.find((t) => days >= t.minDays) ?? PENALTY_TIERS[3];
+  return penaltyAmount(total, tier.percent);
+}
+
+/** Número de documento. La numeración parte de 100: el evento 1 es el 101. */
+export const documentNumber = (
+  prefix: "COT" | "CON",
+  year: string | number,
+  id: number,
+) => `${prefix}-${year}-${100 + id}`;

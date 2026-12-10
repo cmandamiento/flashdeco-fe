@@ -20,6 +20,7 @@ type SimpleRichTextEditorProps = {
   onChange: (html: string) => void;
   placeholder?: string;
   className?: string;
+  readOnly?: boolean;
 };
 
 function ToolbarButton({
@@ -57,6 +58,7 @@ export function SimpleRichTextEditor({
   onChange,
   placeholder,
   className,
+  readOnly = false,
 }: SimpleRichTextEditorProps) {
   const editor = useEditor({
     immediatelyRender: false,
@@ -84,6 +86,10 @@ export function SimpleRichTextEditor({
   });
 
   useEffect(() => {
+    editor?.setEditable(!readOnly, false);
+  }, [editor, readOnly]);
+
+  useEffect(() => {
     if (!editor) return;
     const current = editor.getHTML();
     const next = value || "";
@@ -107,10 +113,16 @@ export function SimpleRichTextEditor({
     <div
       className={cn(
         "overflow-hidden rounded-md border border-input bg-background shadow-xs",
+        readOnly && "bg-muted text-muted-foreground",
         className,
       )}
     >
-      <div className="flex flex-wrap gap-0.5 border-b border-input bg-muted/40 p-1">
+      <div
+        className={cn(
+          "flex flex-wrap gap-0.5 border-b border-input bg-muted/40 p-1",
+          readOnly && "hidden",
+        )}
+      >
         <ToolbarButton
           label="Negrita"
           active={editor.isActive("bold")}

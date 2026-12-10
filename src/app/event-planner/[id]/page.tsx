@@ -4,13 +4,15 @@ import Link from "next/link";
 import { toast } from "sonner";
 import { useParams } from "next/navigation";
 import { Loader2, Printer } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { EventPlanForm } from "@/components/EventPlanForm";
+import { EventPlanStatusPanel } from "@/components/EventPlanStatusPanel";
 import { PageHeader } from "@/components/PageHeader";
 import { Button } from "@/components/ui/button";
 import { getAuthHeaders } from "@/lib/auth";
 import { API_BASE_URL } from "@/lib/config";
 import type { EventPlan } from "@/lib/eventPlans";
+import { generateContractPdf } from "@/lib/eventContractPdf";
 import { generateEventPlanQuotePdf } from "@/lib/eventPlanQuote";
 
 export default function EditarEventoPage() {
@@ -20,14 +22,25 @@ export default function EditarEventoPage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [generating, setGenerating] = useState(false);
+  const [dirty, setDirty] = useState(false);
+  // Remonta el formulario cuando una acción cambia el evento en el servidor.
+  const [version, setVersion] = useState(0);
+
+  const handlePlanChange = useCallback((plan: EventPlan) => {
+    setEventPlan(plan);
+    setDirty(false);
+    setVersion((v) => v + 1);
+  }, []);
 
   const handleGenerateQuote = async () => {
     if (!eventPlan || generating) return;
     setGenerating(true);
     try {
-      await generateEventPlanQuotePdf(eventPlan);
+      await (eventPlan.contract
+        ? generateContractPdf(eventPlan)
+        : generateEventPlanQuotePdf(eventPlan));
     } catch (e) {
-      toast.error(e instanceof Error ? e.message : "No se pudo generar la cotización.");
+      toast.error(e instanceof Error ? e.message : "No se pudo generar el PDF.");
     } finally {
       setGenerating(false);
     }
@@ -91,13 +104,25 @@ export default function EditarEventoPage() {
             ) : (
               <>
                 <Printer className="size-4" />
-                Generar cotización
+                {eventPlan.contract
+                  ? "Descargar contrato"
+                  : "Generar cotización"}
               </>
             )}
           </Button>
         }
       />
-      <EventPlanForm eventPlan={eventPlan} />
+      <EventPlanStatusPanel
+        plan={eventPlan}
+        dirty={dirty}
+        onChange={handlePlanChange}
+      />
+      <EventPlanForm
+        key={version}
+        eventPlan={eventPlan}
+        onDirtyChange={setDirty}
+        onPlanChange={handlePlanChange}
+      />
     </div>
   );
 }

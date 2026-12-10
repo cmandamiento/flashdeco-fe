@@ -63,7 +63,8 @@ import {
 } from "@/components/ui/table";
 import { API_BASE_URL } from "@/lib/config";
 import { getAuthHeaders } from "@/lib/auth";
-import type { EventPlan } from "@/lib/eventPlans";
+import { EventPlanStatusBadge } from "@/components/EventPlanStatusBadge";
+import type { EventPlan, EventStatus } from "@/lib/eventPlans";
 import { cn } from "@/lib/utils";
 
 type Category = {
@@ -90,6 +91,15 @@ type Order = {
   /** "plan" = evento del Event planner (convertido a la forma de un pedido). */
   kind?: "plan";
   planTitle?: string;
+  planStatus?: EventStatus;
+};
+
+// Equivalencia de los estados del Event planner con los de un pedido.
+const PLAN_ORDER_STATUS: Record<EventStatus, Order["status"]> = {
+  QUOTE: "PENDING",
+  CONTRACT: "PENDING",
+  FINISHED: "COMPLETE",
+  CANCELLED: "CANCELLED",
 };
 
 function planToRow(plan: EventPlan): Order {
@@ -103,7 +113,8 @@ function planToRow(plan: EventPlan): Order {
     price: plan.total,
     deposit: null,
     balance: null,
-    status: "PENDING",
+    status: PLAN_ORDER_STATUS[plan.status ?? "QUOTE"],
+    planStatus: plan.status ?? "QUOTE",
     reference: null,
     result: null,
     category: plan.category,
@@ -494,9 +505,6 @@ function ListarPedidosContent() {
   const dniFilter = dniInput.replace(/\D/g, "");
   const planRows = plans
     .filter((plan) => {
-      // Los eventos del planner no tienen estado: cuentan como pendientes.
-      if (statusFilter === "COMPLETE" || statusFilter === "CANCELLED")
-        return false;
       if (fromDate && plan.date < fromDate) return false;
       if (toDate && plan.date > toDate) return false;
       if (dniFilter.length === 8 && plan.client_dni !== dniFilter) return false;
@@ -515,7 +523,8 @@ function ListarPedidosContent() {
     return orderDir === "asc" ? cmp : -cmp;
   });
   const totalListedPrice = sortedOrders.reduce(
-    (sum, o) => sum + (o.price ?? 0),
+    // Una cotización aún no es una venta.
+    (sum, o) => sum + (o.planStatus === "QUOTE" ? 0 : (o.price ?? 0)),
     0,
   );
 
@@ -816,7 +825,9 @@ function ListarPedidosContent() {
                         <TableCell>{formatDate(row.date)}</TableCell>
                         <TableCell>
                           {isPlan ? (
-                            <span className="text-muted-foreground">—</span>
+                            <EventPlanStatusBadge
+                              status={row.planStatus ?? "QUOTE"}
+                            />
                           ) : (
                             <StatusCell status={row.status} />
                           )}

@@ -15,7 +15,8 @@ import {
 import { getAuthHeaders } from "@/lib/auth";
 import { API_BASE_URL } from "@/lib/config";
 
-type Alert = { id: number; clientName: string; days: number };
+type Alert = { href: string; clientName: string; days: number };
+type Dated = { id: number; clientName: string; date: string; status?: string };
 
 const DAY_LABELS = ["Hoy", "Mañana", "En 2 días"];
 
@@ -27,7 +28,16 @@ function daysUntil(date: string): number {
   return Math.round(diff / (1000 * 60 * 60 * 24));
 }
 
-/** Campana con los pedidos pendientes de hoy, mañana y pasado mañana. */
+async function fetchList(path: string): Promise<Dated[]> {
+  const res = await fetch(`${API_BASE_URL}${path}`, {
+    headers: getAuthHeaders(),
+    credentials: "omit",
+  });
+  const data = res.ok ? await res.json() : [];
+  return Array.isArray(data) ? data : [];
+}
+
+/** Campana con pedidos pendientes y contratos de hoy, mañana y pasado mañana. */
 export function HeaderNotifications() {
   const pathname = usePathname();
   const [alerts, setAlerts] = useState<Alert[]>([]);
@@ -35,19 +45,24 @@ export function HeaderNotifications() {
   // Se recarga al navegar, por si un pedido cambió de estado.
   useEffect(() => {
     let cancelled = false;
-    fetch(`${API_BASE_URL}/orders?status=PENDING`, {
-      headers: getAuthHeaders(),
-      credentials: "omit",
-    })
-      .then((res) => (res.ok ? res.json() : []))
-      .then((orders: { id: number; clientName: string; date: string }[]) => {
+    Promise.all([
+      fetchList("/orders?status=PENDING"),
+      fetchList("/event-plans"),
+    ])
+      .then(([orders, plans]) => {
         if (cancelled) return;
+        const dated = [
+          ...orders.map((o) => ({ ...o, href: `/pedidos/${o.id}` })),
+          ...plans
+            .filter((p) => p.status === "CONTRACT")
+            .map((p) => ({ ...p, href: `/event-planner/${p.id}` })),
+        ];
         setAlerts(
-          orders
-            .map((o) => ({
-              id: o.id,
-              clientName: o.clientName,
-              days: daysUntil(o.date),
+          dated
+            .map((e) => ({
+              href: e.href,
+              clientName: e.clientName,
+              days: daysUntil(e.date),
             }))
             .filter((a) => a.days >= 0 && a.days <= 2)
             .sort((a, b) => a.days - b.days),
@@ -81,8 +96,8 @@ export function HeaderNotifications() {
           </p>
         ) : (
           alerts.map((alert) => (
-            <DropdownMenuItem key={alert.id} asChild>
-              <Link href={`/pedidos/${alert.id}`}>
+            <DropdownMenuItem key={alert.href} asChild>
+              <Link href={alert.href}>
                 <span className="min-w-0 flex-1 truncate">
                   {alert.clientName}
                 </span>

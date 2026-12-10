@@ -1,5 +1,9 @@
 import { jsPDF } from "jspdf";
-import type { EventPlan } from "@/lib/eventPlans";
+import {
+  activeItems,
+  documentNumber,
+  type EventPlan,
+} from "@/lib/eventPlans";
 import { formatMoney } from "@/lib/orderExpenses";
 import {
   FOOTER_WINE,
@@ -113,7 +117,7 @@ export async function generateEventPlanQuotePdf(plan: EventPlan) {
     y,
     leftX,
     tableWidth,
-    number: `COT-${new Date().getFullYear()}-${String(plan.id).padStart(3, "0")}`,
+    number: documentNumber("COT", new Date().getFullYear(), plan.id),
     issued: new Date(),
     client: { name: plan.clientName, dni: plan.client_dni, phone: plan.phone },
     eventRows: [
@@ -148,8 +152,9 @@ export async function generateEventPlanQuotePdf(plan: EventPlan) {
   pdf.setLineWidth(0.2);
 
   // Ítems
-  for (let i = 0; i < plan.items.length; i++) {
-    const item = plan.items[i];
+  const items = activeItems(plan);
+  for (let i = 0; i < items.length; i++) {
+    const item = items[i];
     const rich = hasRenderableDescription(item.description)
       ? layoutRichBlock(item.description!)
       : null;

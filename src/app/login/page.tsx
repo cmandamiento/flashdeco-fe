@@ -1,7 +1,6 @@
 "use client";
 
 import Image from "next/image";
-import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { Suspense, useState } from "react";
 import { Button } from "@/components/ui/button";
@@ -104,13 +103,6 @@ function LoginForm() {
             <Button type="submit" className="w-full" size="lg" disabled={loading}>
               {loading ? "Entrando..." : "Iniciar sesión"}
             </Button>
-
-            <p className="text-center text-sm text-muted-foreground">
-              ¿No tienes cuenta?{" "}
-              <Link href="/users" className="text-primary hover:underline">
-                Registrarse
-              </Link>
-            </p>
           </form>
         </CardContent>
       </Card>

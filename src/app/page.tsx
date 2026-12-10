@@ -24,6 +24,8 @@ type Order = {
   clientName: string;
   date: string;
   status: string;
+  /** Solo para eventos del planner; los pedidos usan /pedidos/id. */
+  href?: string;
   category: { id: number; name: string; description: string | null } | null;
 };
 
@@ -117,13 +119,23 @@ export default function HomePage() {
 
   useEffect(() => {
     let cancelled = false;
-    fetch(`${API_BASE_URL}/orders`, {
-      headers: getAuthHeaders(),
-      credentials: "omit",
-    })
-      .then((res) => (res.ok ? res.json() : []))
-      .then((data) => {
-        if (!cancelled) setOrders(Array.isArray(data) ? data : []);
+    const load = (path: string) =>
+      fetch(`${API_BASE_URL}${path}`, {
+        headers: getAuthHeaders(),
+        credentials: "omit",
+      }).then((res) => (res.ok ? res.json() : []));
+    Promise.all([load("/orders"), load("/event-plans").catch(() => [])])
+      .then(([data, plans]) => {
+        if (cancelled) return;
+        // Los contratos del planner también son eventos próximos.
+        const contracts = (Array.isArray(plans) ? (plans as Order[]) : [])
+          .filter((p) => p.status === "CONTRACT")
+          .map((p) => ({
+            ...p,
+            status: "PENDING",
+            href: `/event-planner/${p.id}`,
+          }));
+        setOrders([...(Array.isArray(data) ? data : []), ...contracts]);
       })
       .catch(() => {
         if (!cancelled) setOrders([]);
@@ -284,8 +296,8 @@ export default function HomePage() {
             <div className="divide-y">
               {upcomingOrders.slice(0, MAX_UPCOMING).map((order) => (
                 <Link
-                  key={order.id}
-                  href={`/pedidos/${order.id}`}
+                  key={order.href ?? order.id}
+                  href={order.href ?? `/pedidos/${order.id}`}
                   className="block px-4 py-3 transition-colors hover:bg-muted/50"
                 >
                   <p className="font-medium">{order.clientName}</p>

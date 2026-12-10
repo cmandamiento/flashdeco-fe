@@ -169,8 +169,14 @@ export function buildPdfLinesFromHtml(
     setPdfFont(pdf, "normal", fontSize);
     const prefixWidth = prefix ? pdf.getTextWidth(prefix) : 0;
     const available = Math.max(10, maxWidth - prefixWidth);
-    wrapSegmentsToWidth(pdf, segments, available, fontSize).forEach((wrapped) => {
-      lines.push({ prefix, indent, segments: wrapped, maxWidth });
+    wrapSegmentsToWidth(pdf, segments, available, fontSize).forEach((wrapped, i) => {
+      // La viñeta va solo en la primera línea; las siguientes se alinean con el texto.
+      lines.push({
+        prefix: i === 0 ? prefix : "",
+        indent: i === 0 ? indent : indent + prefixWidth,
+        segments: wrapped,
+        maxWidth,
+      });
     });
   };
 
@@ -229,10 +235,19 @@ export function drawPdfRichTextLine(
     pdf.text(line.prefix, cursorX, y);
     cursorX += pdf.getTextWidth(line.prefix);
   }
+  // Se unen los tramos del mismo estilo para que no se descuadren los espacios.
+  const runs: PdfTextSegment[] = [];
   for (const segment of line.segments) {
+    pushTextSegment(runs, segment.text, segment.style);
+  }
+  for (const segment of runs) {
     setPdfFont(pdf, segment.style, fontSize);
     pdf.text(segment.text, cursorX, y);
-    cursorX += pdf.getTextWidth(segment.text);
+    // Sin kerning: getTextWidth lo aplica, pero text() no, y los tramos se encimaban.
+    cursorX +=
+      (pdf.getStringUnitWidth(segment.text, { doKerning: false } as never) *
+        fontSize) /
+      pdf.internal.scaleFactor;
   }
 }
 
