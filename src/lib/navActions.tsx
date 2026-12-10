@@ -9,6 +9,7 @@ import {
   PartyPopper,
   PanelsTopLeft,
   ShoppingCart,
+  Truck,
   Users,
 } from "lucide-react";
 
@@ -18,6 +19,7 @@ export type NavActionIconKey =
   | "calendario"
   | "categorias"
   | "clientes"
+  | "proveedores"
   | "finanzas"
   | "galeria"
   | "mockups"
@@ -38,6 +40,7 @@ const NAV_ICON_IMAGES: Record<NavActionIconKey, string> = {
   calendario: "/icons/calendar.webp",
   categorias: "/icons/categorias.webp",
   clientes: "/icons/clientes.webp",
+  proveedores: "/icons/proveedor.webp",
   finanzas: "/icons/finanzas.webp",
   galeria: "/icons/galeria.webp",
   mockups: "/icons/mockup.webp",
@@ -51,6 +54,7 @@ export const NAV_ICONS: Record<NavActionIconKey, React.ReactNode> = {
   calendario: <CalendarDays className="size-5" />,
   categorias: <LayoutGrid className="size-5" />,
   clientes: <Users className="size-5" />,
+  proveedores: <Truck className="size-5" />,
   finanzas: <Landmark className="size-5" />,
   galeria: <Images className="size-5" />,
   mockups: <PanelsTopLeft className="size-5" />,
@@ -96,6 +100,12 @@ export const NAV_ACTIONS: NavAction[] = [
     href: "/clientes",
     description: "Administra el registro de clientes",
     iconKey: "clientes",
+  },
+  {
+    title: "Proveedores",
+    href: "/proveedores",
+    description: "Contactos y servicios de tus proveedores",
+    iconKey: "proveedores",
   },
   {
     title: "Finanzas",

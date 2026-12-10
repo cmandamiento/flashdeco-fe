@@ -63,6 +63,7 @@ import {
 } from "@/components/ui/table";
 import { API_BASE_URL } from "@/lib/config";
 import { getAuthHeaders } from "@/lib/auth";
+import type { EventPlan } from "@/lib/eventPlans";
 import { cn } from "@/lib/utils";
 
 type Category = {
@@ -86,7 +87,31 @@ type Order = {
   result: string | null;
   category: Category | null;
   client_dni?: string | null;
+  /** "plan" = evento del Event planner (convertido a la forma de un pedido). */
+  kind?: "plan";
+  planTitle?: string;
 };
+
+function planToRow(plan: EventPlan): Order {
+  return {
+    id: plan.id,
+    clientName: plan.clientName,
+    phone: plan.phone,
+    date: plan.date,
+    address: plan.address,
+    description: plan.description,
+    price: plan.total,
+    deposit: null,
+    balance: null,
+    status: "PENDING",
+    reference: null,
+    result: null,
+    category: plan.category,
+    client_dni: plan.client_dni,
+    kind: "plan",
+    planTitle: plan.title,
+  };
+}
 
 type OrderBy = "clientName" | "date" | "status" | "category" | "price";
 
@@ -291,6 +316,7 @@ function ListarPedidosContent() {
   );
 
   const [orders, setOrders] = useState<Order[]>([]);
+  const [plans, setPlans] = useState<EventPlan[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [cancelModalOpen, setCancelModalOpen] = useState(false);
@@ -404,13 +430,19 @@ function ListarPedidosContent() {
       if (toDate && /^\d{4}-\d{2}-\d{2}$/.test(toDate))
         params.set("to_date", toDate);
       const url = `${API_BASE_URL}/orders${params.toString() ? `?${params}` : ""}`;
-      const res = await fetch(url, {
-        headers: getAuthHeaders(),
-        credentials: "omit",
-      });
+      const [res, plansRes] = await Promise.all([
+        fetch(url, { headers: getAuthHeaders(), credentials: "omit" }),
+        // Si falla el Event planner, igual se muestran los pedidos.
+        fetch(`${API_BASE_URL}/event-plans`, {
+          headers: getAuthHeaders(),
+          credentials: "omit",
+        }).catch(() => null),
+      ]);
       if (!res.ok) throw new Error("Error al cargar pedidos");
       const data = await res.json();
       setOrders(data);
+      const plansData = plansRes?.ok ? await plansRes.json() : [];
+      setPlans(Array.isArray(plansData) ? plansData : []);
     } catch (e) {
       setError(e instanceof Error ? e.message : "Error de conexión");
     } finally {
@@ -459,7 +491,20 @@ function ListarPedidosContent() {
     }
   };
 
-  const filteredOrders = orders.filter((o) => {
+  const dniFilter = dniInput.replace(/\D/g, "");
+  const planRows = plans
+    .filter((plan) => {
+      // Los eventos del planner no tienen estado: cuentan como pendientes.
+      if (statusFilter === "COMPLETE" || statusFilter === "CANCELLED")
+        return false;
+      if (fromDate && plan.date < fromDate) return false;
+      if (toDate && plan.date > toDate) return false;
+      if (dniFilter.length === 8 && plan.client_dni !== dniFilter) return false;
+      return true;
+    })
+    .map(planToRow);
+
+  const filteredOrders = [...orders, ...planRows].filter((o) => {
     if (statusFilter !== "all" && o.status !== statusFilter) return false;
     if (categoryFilter !== "all" && (o.category?.id ?? null) !== categoryFilter)
       return false;
@@ -737,15 +782,44 @@ function ListarPedidosContent() {
                     </TableRow>
                   ) : (
                     <>
-                      {sortedOrders.map((row, index) => (
-                        <TableRow key={row.id}>
+                      {sortedOrders.map((row, index) => {
+                        const isPlan = row.kind === "plan";
+                        const viewHref = isPlan
+                          ? `/event-planner/${row.id}`
+                          : `/pedidos/${row.id}`;
+                        const editHref = isPlan
+                          ? `/event-planner/${row.id}`
+                          : `/editar-pedido/${row.id}`;
+                        return (
+                        <TableRow key={`${row.kind ?? "order"}-${row.id}`}>
                           <TableCell className="text-center text-muted-foreground">
                             {index + 1}
                           </TableCell>
-                          <TableCell>{row.clientName}</TableCell>
+                          <TableCell>
+                            <div className="flex flex-wrap items-center gap-2">
+                              <span>{row.clientName}</span>
+                              {isPlan && (
+                                <Badge
+                                  variant="outline"
+                                  className="border-violet-400 bg-violet-50 text-violet-700"
+                                >
+                                  Event planner
+                                </Badge>
+                              )}
+                            </div>
+                            {isPlan && row.planTitle && (
+                              <span className="block text-xs text-muted-foreground">
+                                {row.planTitle}
+                              </span>
+                            )}
+                          </TableCell>
                         <TableCell>{formatDate(row.date)}</TableCell>
                         <TableCell>
-                          <StatusCell status={row.status} />
+                          {isPlan ? (
+                            <span className="text-muted-foreground">—</span>
+                          ) : (
+                            <StatusCell status={row.status} />
+                          )}
                         </TableCell>
                         <TableCell>{row.category?.name ?? "—"}</TableCell>
                         <TableCell className="text-right">
@@ -766,7 +840,7 @@ function ListarPedidosContent() {
                               </DropdownMenuTrigger>
                               <DropdownMenuContent align="end" className="min-w-40">
                                 <DropdownMenuItem asChild>
-                                  <Link href={`/pedidos/${row.id}`}>
+                                  <Link href={viewHref}>
                                     <Eye className="size-4" />
                                     Ver
                                   </Link>
@@ -774,6 +848,7 @@ function ListarPedidosContent() {
                                 <DropdownMenuItem
                                   className="text-green-700 focus:text-green-700"
                                   disabled={
+                                    isPlan ||
                                     row.status === "CANCELLED" ||
                                     row.status === "COMPLETE"
                                   }
@@ -789,7 +864,7 @@ function ListarPedidosContent() {
                                   </DropdownMenuItem>
                                 ) : (
                                   <DropdownMenuItem asChild>
-                                    <Link href={`/editar-pedido/${row.id}`}>
+                                    <Link href={editHref}>
                                       <Pencil className="size-4" />
                                       Editar
                                     </Link>
@@ -798,6 +873,7 @@ function ListarPedidosContent() {
                                 <DropdownMenuItem
                                   variant="destructive"
                                   disabled={
+                                    isPlan ||
                                     row.status === "CANCELLED" ||
                                     row.status === "COMPLETE"
                                   }
@@ -811,7 +887,7 @@ function ListarPedidosContent() {
                           </div>
                           <div className="hidden flex-wrap justify-end gap-1 sm:flex">
                             <Button variant="ghost" size="sm" asChild>
-                              <Link href={`/pedidos/${row.id}`}>
+                              <Link href={viewHref}>
                                 <Eye className="size-4" />
                                 Ver
                               </Link>
@@ -820,6 +896,7 @@ function ListarPedidosContent() {
                               size="sm"
                               className="bg-green-600 hover:bg-green-700"
                               disabled={
+                                isPlan ||
                                 row.status === "CANCELLED" ||
                                 row.status === "COMPLETE"
                               }
@@ -836,7 +913,7 @@ function ListarPedidosContent() {
                               </Button>
                             ) : (
                               <Button variant="outline" size="sm" asChild>
-                                <Link href={`/editar-pedido/${row.id}`}>
+                                <Link href={editHref}>
                                   <Pencil className="size-4" />
                                   Editar
                                 </Link>
@@ -846,6 +923,7 @@ function ListarPedidosContent() {
                               variant="destructive"
                               size="sm"
                               disabled={
+                                isPlan ||
                                 row.status === "CANCELLED" ||
                                 row.status === "COMPLETE"
                               }
@@ -858,7 +936,8 @@ function ListarPedidosContent() {
                           </div>
                         </TableCell>
                       </TableRow>
-                      ))}
+                        );
+                      })}
                       <TableRow className="bg-muted/50 font-semibold">
                         <TableCell />
                         <TableCell colSpan={4} className="text-right">

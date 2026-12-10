@@ -40,6 +40,7 @@ import {
   type EventPlanItemRow,
 } from "@/lib/eventPlans";
 import { formatMoney } from "@/lib/orderExpenses";
+import type { Provider } from "@/lib/providers";
 import { isRichTextEmpty } from "@/lib/richText";
 import { uploadImageFiles } from "@/lib/uploadImages";
 
@@ -260,6 +261,33 @@ export function EventPlanForm({ eventPlan }: EventPlanFormProps) {
 
   const hasThirdParty = items.some((row) => row.isThirdParty);
 
+  const [providers, setProviders] = useState<Provider[]>([]);
+
+  useEffect(() => {
+    // Si falla, los datos del proveedor se pueden seguir escribiendo a mano.
+    fetch(`${API_BASE_URL}/providers`, {
+      headers: getAuthHeaders(),
+      credentials: "omit",
+    })
+      .then((res) => (res.ok ? res.json() : []))
+      .then((data) => setProviders(Array.isArray(data) ? data : []))
+      .catch(() => {});
+  }, []);
+
+  const selectProvider = (key: string, value: string) => {
+    const provider = providers.find((p) => String(p.id) === value);
+    updateItem(
+      key,
+      provider
+        ? {
+            providerId: provider.id,
+            providerName: provider.name,
+            providerPhone: provider.phone ?? "",
+          }
+        : { providerId: null, providerName: "", providerPhone: "" },
+    );
+  };
+
   const updateItem = (key: string, patch: Partial<EventPlanItemRow>) => {
     setItems((rows) =>
       rows.map((row) => (row.key === key ? { ...row, ...patch } : row)),
@@ -337,6 +365,7 @@ export function EventPlanForm({ eventPlan }: EventPlanFormProps) {
           provider_price: row.isThirdParty
             ? parseFloat(row.providerPrice) || 0
             : null,
+          provider_id: row.isThirdParty ? row.providerId : null,
           provider_name: row.isThirdParty
             ? row.providerName.trim() || null
             : null,
@@ -660,7 +689,7 @@ export function EventPlanForm({ eventPlan }: EventPlanFormProps) {
                   </Label>
                 </div>
                 {row.isThirdParty && (
-                  <div className="col-span-full grid grid-cols-1 gap-4 sm:grid-cols-2">
+                  <div className="col-span-full grid grid-cols-1 gap-4 rounded-xl border border-[#f2d7de] bg-[#fdf1f4] p-4 sm:grid-cols-2 [&_[data-slot=select-trigger]]:bg-white [&_input]:bg-white [&_textarea]:bg-white">
                     <div className="space-y-2">
                       <Label htmlFor={`item-provider-price-${row.key}`}>
                         Precio proveedor
@@ -689,12 +718,43 @@ export function EventPlanForm({ eventPlan }: EventPlanFormProps) {
                         providerPrice={parseFloat(row.providerPrice) || 0}
                       />
                     </div>
+                    {providers.length > 0 && (
+                      <div className="space-y-2 sm:col-span-2">
+                        <Label htmlFor={`item-provider-${row.key}`}>
+                          Proveedor registrado
+                        </Label>
+                        <Select
+                          value={
+                            providers.some((p) => p.id === row.providerId)
+                              ? String(row.providerId)
+                              : "manual"
+                          }
+                          onValueChange={(v) => selectProvider(row.key, v)}
+                        >
+                          <SelectTrigger id={`item-provider-${row.key}`} className="w-full">
+                            <SelectValue />
+                          </SelectTrigger>
+                          <SelectContent>
+                            <SelectItem value="manual">Sin vincular (escribir datos)</SelectItem>
+                            {providers.map((p) => (
+                              <SelectItem key={p.id} value={String(p.id)}>
+                                {p.name}
+                                {p.rating ? ` · ${p.rating}★` : ""}
+                                {p.services.length > 0 ? ` · ${p.services.join(", ")}` : ""}
+                              </SelectItem>
+                            ))}
+                          </SelectContent>
+                        </Select>
+                      </div>
+                    )}
                     <div className="space-y-2">
                       <Label htmlFor={`item-provider-name-${row.key}`}>
                         Nombre proveedor (opcional)
                       </Label>
                       <Input
                         id={`item-provider-name-${row.key}`}
+                        readOnly={providers.some((p) => p.id === row.providerId)}
+                        className="read-only:bg-muted read-only:text-muted-foreground"
                         value={row.providerName}
                         onChange={(e) =>
                           updateItem(row.key, { providerName: e.target.value })
@@ -707,6 +767,8 @@ export function EventPlanForm({ eventPlan }: EventPlanFormProps) {
                       </Label>
                       <Input
                         id={`item-provider-phone-${row.key}`}
+                        readOnly={providers.some((p) => p.id === row.providerId)}
+                        className="read-only:bg-muted read-only:text-muted-foreground"
                         type="tel"
                         value={row.providerPhone}
                         onChange={(e) =>

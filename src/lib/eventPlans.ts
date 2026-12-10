@@ -8,6 +8,8 @@ export type EventPlanItem = {
   notes?: string | null;
   is_third_party?: boolean;
   provider_price?: number | null;
+  /** Proveedor registrado; nombre y teléfono se guardan como copia. */
+  provider_id?: number | null;
   provider_name?: string | null;
   provider_phone?: string | null;
   provider_notes?: string | null;
@@ -39,6 +41,7 @@ export type EventPlanItemRow = {
   notes: string;
   isThirdParty: boolean;
   providerPrice: string;
+  providerId: number | null;
   providerName: string;
   providerPhone: string;
   providerNotes: string;
@@ -55,6 +58,7 @@ export function createEventPlanItemRow(): EventPlanItemRow {
     notes: "",
     isThirdParty: false,
     providerPrice: "",
+    providerId: null,
     providerName: "",
     providerPhone: "",
     providerNotes: "",
@@ -72,6 +76,7 @@ export function eventPlanItemsToRows(items: EventPlanItem[]): EventPlanItemRow[]
     notes: item.notes ?? "",
     isThirdParty: !!item.is_third_party,
     providerPrice: item.provider_price != null ? String(item.provider_price) : "",
+    providerId: item.provider_id ?? null,
     providerName: item.provider_name ?? "",
     providerPhone: item.provider_phone ?? "",
     providerNotes: item.provider_notes ?? "",
