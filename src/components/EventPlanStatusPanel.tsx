@@ -4,6 +4,7 @@ import { FileDown, Trash2 } from "lucide-react";
 import { useState } from "react";
 import { toast } from "sonner";
 import { EventPlanStatusBadge } from "@/components/EventPlanStatusBadge";
+import { EMPTY_SCHEDULE, ScheduleFields } from "@/components/ScheduleFields";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import {
@@ -17,15 +18,13 @@ import {
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import {
-  addDays,
   balanceOf,
-  daysBetween,
   eventPlanAction,
   paidAmount,
+  shiftSchedule,
   suggestedPenalty,
   todayIso,
   type EventPlan,
-  type EventSchedule,
   type EventStatus,
 } from "@/lib/eventPlans";
 import {
@@ -41,40 +40,21 @@ type Action =
   | { type: "addendum" }
   | { type: "status"; status: EventStatus; title: string; help: string };
 
-const EMPTY_SCHEDULE: EventSchedule = {
-  start: "",
-  end: "",
-  setup: "",
-  teardown: "",
-  setup_date: "",
-  teardown_date: "",
-};
-
-const SCHEDULE_FIELDS: {
-  key: keyof EventSchedule;
-  label: string;
-  type: "time" | "date";
-}[] = [
-  { key: "start", label: "Inicio del evento", type: "time" },
-  { key: "end", label: "Fin del evento", type: "time" },
-  { key: "setup_date", label: "Día de montaje", type: "date" },
-  { key: "setup", label: "Hora de montaje", type: "time" },
-  { key: "teardown_date", label: "Día de desmontaje", type: "date" },
-  { key: "teardown", label: "Hora de desmontaje", type: "time" },
-];
-
 const shortDate = (date: string) => date.split("-").reverse().join("/");
 
 export function EventPlanStatusPanel({
   plan,
   dirty,
   onChange,
+  onEditContract,
 }: {
   plan: EventPlan;
   /** Hay cambios sin guardar en el formulario: las acciones los perderían. */
   dirty: boolean;
   onChange: (plan: EventPlan) => void;
+  onEditContract: () => void;
 }) {
+  const [confirmEdit, setConfirmEdit] = useState(false);
   const [action, setAction] = useState<Action | null>(null);
   const [amount, setAmount] = useState("");
   const [date, setDate] = useState("");
@@ -387,6 +367,16 @@ export function EventPlanStatusPanel({
                   Finalizar
                 </Button>
               )}
+              {addendums.length === 0 && (
+                <Button
+                  size="sm"
+                  variant="outline"
+                  disabled={dirty}
+                  onClick={() => setConfirmEdit(true)}
+                >
+                  Editar contrato
+                </Button>
+              )}
               <Button
                 size="sm"
                 variant="outline"
@@ -467,6 +457,36 @@ export function EventPlanStatusPanel({
     </Card>
     )}
 
+      <Dialog open={confirmEdit} onOpenChange={setConfirmEdit}>
+        <DialogContent className="sm:max-w-md">
+          <DialogHeader>
+            <DialogTitle>Editar contrato</DialogTitle>
+            <DialogDescription>
+              Esta acción es solo para antes de la firma. Si el contrato ya está
+              firmado, los cambios deben hacerse con una adenda (agregar
+              adicional, anular un ítem o reprogramar).
+            </DialogDescription>
+          </DialogHeader>
+          <p className="text-sm">
+            Al guardar, el contrato nuevo reemplaza al anterior. Se mantienen el
+            número y los pagos registrados.
+          </p>
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setConfirmEdit(false)}>
+              Volver
+            </Button>
+            <Button
+              onClick={() => {
+                setConfirmEdit(false);
+                onEditContract();
+              }}
+            >
+              No está firmado, editar
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
       <Dialog
         open={action != null}
         onOpenChange={(isOpen) => {
@@ -544,17 +564,10 @@ export function EventPlanStatusPanel({
                     required
                     value={date}
                     onChange={(e) => {
-                      const next = e.target.value;
-                      // Montaje y desmontaje se mueven junto con el evento.
-                      if (next && date) {
-                        const days = daysBetween(date, next);
-                        setSchedule({
-                          ...schedule,
-                          setup_date: addDays(schedule.setup_date, days),
-                          teardown_date: addDays(schedule.teardown_date, days),
-                        });
-                      }
-                      setDate(next);
+                      setSchedule(
+                        shiftSchedule(schedule, date, e.target.value),
+                      );
+                      setDate(e.target.value);
                     }}
                   />
                 </div>
@@ -660,31 +673,11 @@ export function EventPlanStatusPanel({
             )}
             {(action?.type === "reschedule" ||
               (action?.type === "payment" && status === "QUOTE")) && (
-              <div className="grid grid-cols-2 gap-3">
-                {SCHEDULE_FIELDS.map((field) => (
-                  <div key={field.key} className="space-y-2">
-                    <Label htmlFor={`time-${field.key}`}>{field.label}</Label>
-                    <Input
-                      id={`time-${field.key}`}
-                      type={field.type}
-                      required
-                      max={
-                        field.key === "setup_date" ? eventDate : undefined
-                      }
-                      min={
-                        field.key === "teardown_date" ? eventDate : undefined
-                      }
-                      value={schedule[field.key]}
-                      onChange={(e) =>
-                        setSchedule({
-                          ...schedule,
-                          [field.key]: e.target.value,
-                        })
-                      }
-                    />
-                  </div>
-                ))}
-              </div>
+              <ScheduleFields
+                schedule={schedule}
+                eventDate={eventDate}
+                onChange={setSchedule}
+              />
             )}
             {needsReason && (
               <div className="space-y-2">

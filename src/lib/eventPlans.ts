@@ -286,3 +286,19 @@ export const documentNumber = (
   year: string | number,
   id: number,
 ) => `${prefix}-${year}-${100 + id}`;
+
+/** Mueve montaje y desmontaje cuando cambia la fecha del evento. */
+export const shiftSchedule = (
+  schedule: EventSchedule,
+  from: string,
+  to: string,
+): EventSchedule => {
+  if (!from || !to) return schedule;
+  const days = daysBetween(from, to);
+  const move = (date: string) => (date ? addDays(date, days) : date);
+  return {
+    ...schedule,
+    setup_date: move(schedule.setup_date),
+    teardown_date: move(schedule.teardown_date),
+  };
+};

@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
+import { EMPTY_SCHEDULE, ScheduleFields } from "@/components/ScheduleFields";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -39,6 +40,7 @@ import {
   eventPlanItemsToRows,
   itemProfit,
   profitPercent,
+  shiftSchedule,
   type EventPlan,
   type EventPlanItemRow,
 } from "@/lib/eventPlans";
@@ -54,6 +56,10 @@ type EventPlanFormProps = {
   onDirtyChange?: (dirty: boolean) => void;
   /** Una acción del formulario (anular ítem) cambió el evento en el servidor. */
   onPlanChange?: (plan: EventPlan) => void;
+  /** Corrección de un contrato sin firmar: todo vuelve a ser editable. */
+  editingContract?: boolean;
+  onContractSaved?: (plan: EventPlan) => void;
+  onCancelEdit?: () => void;
 };
 
 const IMAGE_ACCEPT = "image/jpeg,image/png,image/gif,image/webp";
@@ -171,10 +177,22 @@ export function EventPlanForm({
   eventPlan,
   onDirtyChange,
   onPlanChange,
+  editingContract = false,
+  onContractSaved,
+  onCancelEdit,
 }: EventPlanFormProps) {
   const router = useRouter();
   const isEdit = eventPlan != null;
-  const status = eventPlan?.status ?? "QUOTE";
+  // Al corregir el contrato, el formulario se comporta como en cotización.
+  const status = editingContract ? "QUOTE" : (eventPlan?.status ?? "QUOTE");
+  const contract = eventPlan?.contract;
+  const [clientAddress, setClientAddress] = useState(
+    contract?.client_address ?? "",
+  );
+  const [guests, setGuests] = useState(String(contract?.guests ?? ""));
+  const [schedule, setSchedule] = useState(
+    eventPlan?.schedule ?? EMPTY_SCHEDULE,
+  );
   // Fuera de cotización, lo pactado con el cliente no se edita.
   const locked = status !== "QUOTE";
   const cancelled = status === "CANCELLED";
@@ -202,6 +220,9 @@ export function EventPlanForm({
   const [items, setItems] = useState<EventPlanItemRow[]>(() =>
     eventPlan && eventPlan.items.length > 0
       ? eventPlanItemsToRows(eventPlan.items)
+          // El contrato corregido no arrastra anulados ni marcas de adicional.
+          .filter((row) => !editingContract || !row.voidedAt)
+          .map((row) => (editingContract ? { ...row, addedAt: null } : row))
       : [createEventPlanItemRow()],
   );
   // Ítems colapsados (por key). Al editar, los ítems existentes arrancan colapsados.
@@ -476,7 +497,7 @@ export function EventPlanForm({
 
       const response = await fetch(
         isEdit
-          ? `${API_BASE_URL}/event-plans/${eventPlan.id}`
+          ? `${API_BASE_URL}/event-plans/${eventPlan.id}${editingContract ? "/contract" : ""}`
           : `${API_BASE_URL}/event-plans`,
         {
           method: isEdit ? "PUT" : "POST",
@@ -494,12 +515,22 @@ export function EventPlanForm({
               : description.trim(),
             category_id: categoryId ? Number(categoryId) : null,
             items: itemsPayload,
+            ...(editingContract && {
+              client_address: clientAddress,
+              guests: Number(guests),
+              schedule,
+            }),
           }),
         },
       );
       if (!response.ok) {
         const data = await response.json().catch(() => null);
         setError(data?.detail || "No se pudo guardar el evento.");
+        return;
+      }
+      if (editingContract) {
+        toast.success("Contrato actualizado.");
+        onContractSaved?.(await response.json());
         return;
       }
       toast.success(isEdit ? "Evento actualizado." : "Evento creado.");
@@ -549,13 +580,17 @@ export function EventPlanForm({
             </div>
 
             <div className="space-y-2">
-              <Label htmlFor="dni">DNI (8 dígitos, opcional)</Label>
+              <Label htmlFor="dni">
+                DNI (8 dígitos{!editingContract && ", opcional"})
+              </Label>
               <Input
                 id="dni"
                 value={dni}
                 onChange={(e) => handleDniChange(e.target.value)}
                 maxLength={8}
                 inputMode="numeric"
+                required={editingContract}
+                pattern={editingContract ? "[0-9]{8}" : undefined}
               />
               <p className="text-xs text-muted-foreground">
                 Al ingresar 8 dígitos se busca el cliente automáticamente
@@ -595,7 +630,10 @@ export function EventPlanForm({
                 id="date"
                 type="date"
                 value={date}
-                onChange={(e) => setDate(e.target.value)}
+                onChange={(e) => {
+                  setSchedule(shiftSchedule(schedule, date, e.target.value));
+                  setDate(e.target.value);
+                }}
                 required
               />
             </div>
@@ -658,6 +696,44 @@ export function EventPlanForm({
             </fieldset>
           </CardContent>
         </Card>
+
+        {editingContract && (
+          <Card>
+            <CardHeader>
+              <CardTitle>Datos del contrato</CardTitle>
+            </CardHeader>
+            <CardContent className="flex flex-col gap-4">
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-[1fr_140px]">
+                <div className="space-y-2">
+                  <Label htmlFor="client-address">Domicilio del cliente</Label>
+                  <Input
+                    id="client-address"
+                    required
+                    value={clientAddress}
+                    onChange={(e) => setClientAddress(e.target.value)}
+                  />
+                </div>
+                <div className="space-y-2">
+                  <Label htmlFor="guests">Invitados</Label>
+                  <Input
+                    id="guests"
+                    type="number"
+                    min={1}
+                    step={1}
+                    required
+                    value={guests}
+                    onChange={(e) => setGuests(e.target.value)}
+                  />
+                </div>
+              </div>
+              <ScheduleFields
+                schedule={schedule}
+                eventDate={date}
+                onChange={setSchedule}
+              />
+            </CardContent>
+          </Card>
+        )}
 
         <div className="flex flex-col gap-4">
           <div className="flex flex-wrap items-center justify-between gap-2">
@@ -1040,14 +1116,22 @@ export function EventPlanForm({
             <Save className="size-4" />
             {loading
               ? "Guardando..."
-              : isEdit
+              : editingContract
+                ? "Guardar contrato"
+                : isEdit
                 ? "Actualizar evento"
                 : "Guardar evento"}
           </Button>
           )}
-          <Button variant="outline" asChild>
-            <Link href="/event-planner">Volver</Link>
-          </Button>
+          {editingContract ? (
+            <Button type="button" variant="outline" onClick={onCancelEdit}>
+              Cancelar edición
+            </Button>
+          ) : (
+            <Button variant="outline" asChild>
+              <Link href="/event-planner">Volver</Link>
+            </Button>
+          )}
         </div>
       </form>
 

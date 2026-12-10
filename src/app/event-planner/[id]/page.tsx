@@ -25,12 +25,30 @@ export default function EditarEventoPage() {
   const [dirty, setDirty] = useState(false);
   // Remonta el formulario cuando una acción cambia el evento en el servidor.
   const [version, setVersion] = useState(0);
+  const [editingContract, setEditingContract] = useState(false);
 
   const handlePlanChange = useCallback((plan: EventPlan) => {
     setEventPlan(plan);
     setDirty(false);
     setVersion((v) => v + 1);
   }, []);
+
+  const toggleEditContract = (editing: boolean) => {
+    setEditingContract(editing);
+    setDirty(false);
+    setVersion((v) => v + 1);
+    window.scrollTo({ top: 0 });
+  };
+
+  const handleContractSaved = async (plan: EventPlan) => {
+    setEventPlan(plan);
+    toggleEditContract(false);
+    try {
+      await generateContractPdf(plan);
+    } catch {
+      toast.error("No se pudo descargar el PDF.");
+    }
+  };
 
   const handleGenerateQuote = async () => {
     if (!eventPlan || generating) return;
@@ -95,6 +113,7 @@ export default function EditarEventoPage() {
         description={eventPlan.title}
         backHref="/event-planner"
         action={
+          editingContract ? undefined : (
           <Button onClick={handleGenerateQuote} disabled={generating}>
             {generating ? (
               <>
@@ -110,18 +129,30 @@ export default function EditarEventoPage() {
               </>
             )}
           </Button>
+          )
         }
       />
-      <EventPlanStatusPanel
-        plan={eventPlan}
-        dirty={dirty}
-        onChange={handlePlanChange}
-      />
+      {editingContract ? (
+        <p className="mb-6 rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-sm text-amber-900">
+          Estás editando un contrato sin firmar. El cambio se aplica al pulsar
+          «Guardar contrato».
+        </p>
+      ) : (
+        <EventPlanStatusPanel
+          plan={eventPlan}
+          dirty={dirty}
+          onChange={handlePlanChange}
+          onEditContract={() => toggleEditContract(true)}
+        />
+      )}
       <EventPlanForm
         key={version}
         eventPlan={eventPlan}
         onDirtyChange={setDirty}
         onPlanChange={handlePlanChange}
+        editingContract={editingContract}
+        onContractSaved={handleContractSaved}
+        onCancelEdit={() => toggleEditContract(false)}
       />
     </div>
   );
