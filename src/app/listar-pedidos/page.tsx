@@ -522,11 +522,16 @@ function ListarPedidosContent() {
     const cmp = getComparator(orderBy)(a, b);
     return orderDir === "asc" ? cmp : -cmp;
   });
-  const totalListedPrice = sortedOrders.reduce(
-    // Una cotización aún no es una venta.
-    (sum, o) => sum + (o.planStatus === "QUOTE" ? 0 : (o.price ?? 0)),
+  // Solo cuentan ventas reales: una cotización aún no es una venta y un
+  // pedido cancelado ya no se cobra. Conteo y suma usan las mismas filas.
+  const countedOrders = sortedOrders.filter(
+    (o) => o.planStatus !== "QUOTE" && o.status !== "CANCELLED",
+  );
+  const totalListedPrice = countedOrders.reduce(
+    (sum, o) => sum + (o.price ?? 0),
     0,
   );
+  const excludedCount = sortedOrders.length - countedOrders.length;
 
   const openCancelModal = (order: Order) => {
     setOrderToCancel(order);
@@ -896,16 +901,51 @@ function ListarPedidosContent() {
                               </DropdownMenuContent>
                             </DropdownMenu>
                           </div>
-                          <div className="hidden flex-wrap justify-end gap-1 sm:flex">
-                            <Button variant="ghost" size="sm" asChild>
-                              <Link href={viewHref}>
+                          <div className="hidden flex-nowrap items-center justify-end gap-2 sm:flex">
+                            <Button
+                              variant="ghost"
+                              size="icon"
+                              className="size-9"
+                              asChild
+                            >
+                              <Link
+                                href={viewHref}
+                                aria-label="Ver"
+                                title="Ver"
+                              >
                                 <Eye className="size-4" />
-                                Ver
                               </Link>
                             </Button>
+                            {row.status === "CANCELLED" ? (
+                              <Button
+                                variant="outline"
+                                size="icon"
+                                className="size-9"
+                                disabled
+                                aria-label="Editar"
+                                title="Editar"
+                              >
+                                <Pencil className="size-4" />
+                              </Button>
+                            ) : (
+                              <Button
+                                variant="outline"
+                                size="icon"
+                                className="size-9"
+                                asChild
+                              >
+                                <Link
+                                  href={editHref}
+                                  aria-label="Editar"
+                                  title="Editar"
+                                >
+                                  <Pencil className="size-4" />
+                                </Link>
+                              </Button>
+                            )}
                             <Button
-                              size="sm"
-                              className="bg-green-600 hover:bg-green-700"
+                              size="icon"
+                              className="size-9 bg-green-600 hover:bg-green-700"
                               disabled={
                                 isPlan ||
                                 row.status === "CANCELLED" ||
@@ -913,26 +953,14 @@ function ListarPedidosContent() {
                               }
                               onClick={() => openCompleteModal(row)}
                               aria-label="Completar orden"
+                              title="Completar orden"
                             >
                               <CheckCircle className="size-4" />
-                              Completar
                             </Button>
-                            {row.status === "CANCELLED" ? (
-                              <Button variant="outline" size="sm" disabled>
-                                <Pencil className="size-4" />
-                                Editar
-                              </Button>
-                            ) : (
-                              <Button variant="outline" size="sm" asChild>
-                                <Link href={editHref}>
-                                  <Pencil className="size-4" />
-                                  Editar
-                                </Link>
-                              </Button>
-                            )}
                             <Button
                               variant="destructive"
-                              size="sm"
+                              size="icon"
+                              className="size-9"
                               disabled={
                                 isPlan ||
                                 row.status === "CANCELLED" ||
@@ -940,9 +968,9 @@ function ListarPedidosContent() {
                               }
                               onClick={() => openCancelModal(row)}
                               aria-label="Cancelar"
+                              title="Cancelar"
                             >
                               <XCircle className="size-4" />
-                              Cancelar
                             </Button>
                           </div>
                         </TableCell>
@@ -952,7 +980,12 @@ function ListarPedidosContent() {
                       <TableRow className="bg-muted/50 font-semibold">
                         <TableCell />
                         <TableCell colSpan={4} className="text-right">
-                          Total ({sortedOrders.length}):
+                          Total ({countedOrders.length}):
+                          {excludedCount > 0 && (
+                            <span className="block text-xs font-normal text-muted-foreground">
+                              Excluye {excludedCount} cotizado(s)/cancelado(s)
+                            </span>
+                          )}
                         </TableCell>
                         <TableCell className="text-right">
                           {formatPrice(totalListedPrice)}
