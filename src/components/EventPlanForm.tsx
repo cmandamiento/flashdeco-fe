@@ -5,6 +5,12 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
+import {
+  ItemImages,
+  ProviderDetails,
+  ProviderFields,
+  useProviders,
+} from "@/components/EventPlanItemFields";
 import { EMPTY_SCHEDULE, ScheduleFields } from "@/components/ScheduleFields";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
@@ -34,157 +40,36 @@ import { getAuthHeaders } from "@/lib/auth";
 import { API_BASE_URL } from "@/lib/config";
 import {
   createEventPlanItemRow,
-  daysBetween,
-  todayIso,
-  eventPlanAction,
   eventPlanItemsToRows,
+  itemRowToPayload,
   itemProfit,
-  profitPercent,
   shiftSchedule,
   type EventPlan,
   type EventPlanItemRow,
 } from "@/lib/eventPlans";
 import { formatMoney } from "@/lib/orderExpenses";
-import type { Provider } from "@/lib/providers";
 import { isRichTextEmpty } from "@/lib/richText";
-import { uploadImageFiles } from "@/lib/uploadImages";
 
 type Category = { id: number; name: string; description: string | null };
 
 type EventPlanFormProps = {
   eventPlan?: EventPlan;
   onDirtyChange?: (dirty: boolean) => void;
-  /** Una acción del formulario (anular ítem) cambió el evento en el servidor. */
-  onPlanChange?: (plan: EventPlan) => void;
   /** Corrección de un contrato sin firmar: todo vuelve a ser editable. */
   editingContract?: boolean;
   onContractSaved?: (plan: EventPlan) => void;
   onCancelEdit?: () => void;
 };
 
-const IMAGE_ACCEPT = "image/jpeg,image/png,image/gif,image/webp";
-
-function ItemImages({
-  row,
-  readOnly,
-  onChange,
-}: {
-  row: EventPlanItemRow;
-  readOnly: boolean;
-  onChange: (patch: Partial<EventPlanItemRow>) => void;
-}) {
-  const newPreviews = useMemo(
-    () => row.newFiles.map((f) => URL.createObjectURL(f)),
-    [row.newFiles],
-  );
-
-  useEffect(
-    () => () => newPreviews.forEach((u) => URL.revokeObjectURL(u)),
-    [newPreviews],
-  );
-
-  const previews = [
-    ...row.existingImages.map((src, i) => ({ src, existing: true, index: i })),
-    ...newPreviews.map((src, i) => ({ src, existing: false, index: i })),
-  ];
-
-  return (
-    <div className="space-y-2">
-      <Label>Imágenes referenciales</Label>
-      {!readOnly && (
-      <Button type="button" variant="outline" className="w-full" asChild>
-        <label className="cursor-pointer">
-          <Plus className="size-4" />
-          Agregar imágenes
-          <input
-            type="file"
-            className="hidden"
-            multiple
-            accept={IMAGE_ACCEPT}
-            onChange={(e) => {
-              const picked = Array.from(e.target.files ?? []);
-              if (picked.length) {
-                onChange({ newFiles: [...row.newFiles, ...picked] });
-              }
-              e.target.value = "";
-            }}
-          />
-        </label>
-      </Button>
-      )}
-      {previews.length > 0 && (
-        <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
-          {previews.map((p) => (
-            <div
-              key={`${p.existing ? "e" : "n"}-${p.index}-${p.src}`}
-              className="relative overflow-hidden rounded-md border"
-            >
-              <img
-                src={p.src}
-                alt="Referencia"
-                className="block aspect-square w-full object-cover"
-              />
-              {!readOnly && (
-              <Button
-                type="button"
-                variant="secondary"
-                size="icon-sm"
-                aria-label="Quitar imagen"
-                className="absolute top-1 right-1"
-                onClick={() =>
-                  p.existing
-                    ? onChange({
-                        existingImages: row.existingImages.filter(
-                          (_, i) => i !== p.index,
-                        ),
-                      })
-                    : onChange({
-                        newFiles: row.newFiles.filter((_, i) => i !== p.index),
-                      })
-                }
-              >
-                <Trash2 className="size-4" />
-              </Button>
-              )}
-            </div>
-          ))}
-        </div>
-      )}
-    </div>
-  );
-}
-
-function ProfitText({
-  clientPrice,
-  providerPrice,
-}: {
-  clientPrice: number;
-  providerPrice: number;
-}) {
-  const profit = itemProfit(clientPrice, providerPrice);
-  const pct = profitPercent(clientPrice, providerPrice);
-  return (
-    <p
-      className={`text-xs ${profit < 0 ? "text-destructive" : "text-muted-foreground"}`}
-    >
-      Ganancia: S/. {formatMoney(profit)}
-      {pct != null && ` (${pct.toFixed(1)}%)`}
-    </p>
-  );
-}
-
 export function EventPlanForm({
   eventPlan,
   onDirtyChange,
-  onPlanChange,
   editingContract = false,
   onContractSaved,
   onCancelEdit,
 }: EventPlanFormProps) {
   const router = useRouter();
   const isEdit = eventPlan != null;
-  // Al corregir el contrato, el formulario se comporta como en cotización.
-  const status = editingContract ? "QUOTE" : (eventPlan?.status ?? "QUOTE");
   const contract = eventPlan?.contract;
   const [clientAddress, setClientAddress] = useState(
     contract?.client_address ?? "",
@@ -193,13 +78,6 @@ export function EventPlanForm({
   const [schedule, setSchedule] = useState(
     eventPlan?.schedule ?? EMPTY_SCHEDULE,
   );
-  // Fuera de cotización, lo pactado con el cliente no se edita.
-  const locked = status !== "QUOTE";
-  const cancelled = status === "CANCELLED";
-  const [voidRow, setVoidRow] = useState<EventPlanItemRow | null>(null);
-  const [voidReason, setVoidReason] = useState("");
-  const [voiding, setVoiding] = useState(false);
-
   const [title, setTitle] = useState(eventPlan?.title ?? "");
   const [dni, setDni] = useState(eventPlan?.client_dni ?? "");
   const [clientName, setClientName] = useState(eventPlan?.clientName ?? "");
@@ -256,7 +134,7 @@ export function EventPlanForm({
   };
 
   useEffect(() => {
-    if (locked || dni.length !== 8) return;
+    if (dni.length !== 8) return;
     const abortController = new AbortController();
     setClientLookupLoading(true);
     fetch(`${API_BASE_URL}/clients/by-dni/${dni}`, {
@@ -277,7 +155,7 @@ export function EventPlanForm({
       .catch(() => setClientFoundByDni(false))
       .finally(() => setClientLookupLoading(false));
     return () => abortController.abort();
-  }, [dni, locked]);
+  }, [dni]);
 
   const snapshot = JSON.stringify([
     title,
@@ -288,7 +166,11 @@ export function EventPlanForm({
     address,
     description,
     categoryId,
-    items.map(({ key: _key, newFiles, ...row }) => [row, newFiles.length]),
+    items.map(({ key: _key, newFiles, newProviderFiles, ...row }) => [
+      row,
+      newFiles.length,
+      newProviderFiles.length,
+    ]),
   ]);
   const [savedSnapshot] = useState(snapshot);
   const dirty = snapshot !== savedSnapshot;
@@ -297,47 +179,10 @@ export function EventPlanForm({
     onDirtyChange?.(dirty);
   }, [dirty, onDirtyChange]);
 
-  const handleVoid = async () => {
-    if (!eventPlan || !voidRow?.id) return;
-    setVoiding(true);
-    try {
-      const updated = await eventPlanAction(
-        eventPlan.id,
-        `items/${voidRow.id}/void`,
-        { reason: voidReason },
-      );
-      setVoidRow(null);
-      toast.success("Ítem anulado.");
-      onPlanChange?.(updated);
-    } catch (e) {
-      toast.error(e instanceof Error ? e.message : "No se pudo anular el ítem.");
-    } finally {
-      setVoiding(false);
-    }
-  };
-
-  const handleRestore = async (row: EventPlanItemRow) => {
-    if (!eventPlan || !row.id) return;
-    try {
-      onPlanChange?.(
-        await eventPlanAction(eventPlan.id, `items/${row.id}/restore`),
-      );
-      toast.success("Ítem restaurado.");
-    } catch (e) {
-      toast.error(
-        e instanceof Error ? e.message : "No se pudo restaurar el ítem.",
-      );
-    }
-  };
-
-  // Sección 4 del contrato: cambios hasta 7 días antes del evento (se avisa, no se impide).
-  const lateForChanges =
-    status === "CONTRACT" && daysBetween(todayIso(), eventPlan!.date) < 7;
-
   const total = useMemo(
     () =>
       items.reduce((sum, row) => {
-        if (row.voidedAt) return sum;
+        
         const v = parseFloat(row.price);
         return sum + (Number.isFinite(v) && v > 0 ? v : 0);
       }, 0),
@@ -347,7 +192,7 @@ export function EventPlanForm({
   const totalProfit = useMemo(
     () =>
       items.reduce((sum, row) => {
-        if (!row.isThirdParty || row.voidedAt) return sum;
+        if (!row.isThirdParty) return sum;
         return (
           sum +
           itemProfit(
@@ -360,35 +205,10 @@ export function EventPlanForm({
   );
 
   const hasThirdParty = items.some(
-    (row) => row.isThirdParty && !row.voidedAt,
+    (row) => row.isThirdParty,
   );
 
-  const [providers, setProviders] = useState<Provider[]>([]);
-
-  useEffect(() => {
-    // Si falla, los datos del proveedor se pueden seguir escribiendo a mano.
-    fetch(`${API_BASE_URL}/providers`, {
-      headers: getAuthHeaders(),
-      credentials: "omit",
-    })
-      .then((res) => (res.ok ? res.json() : []))
-      .then((data) => setProviders(Array.isArray(data) ? data : []))
-      .catch(() => {});
-  }, []);
-
-  const selectProvider = (key: string, value: string) => {
-    const provider = providers.find((p) => String(p.id) === value);
-    updateItem(
-      key,
-      provider
-        ? {
-            providerId: provider.id,
-            providerName: provider.name,
-            providerPhone: provider.phone ?? "",
-          }
-        : { providerId: null, providerName: "", providerPhone: "" },
-    );
-  };
+  const providers = useProviders();
 
   const updateItem = (key: string, patch: Partial<EventPlanItemRow>) => {
     setItems((rows) =>
@@ -417,13 +237,12 @@ export function EventPlanForm({
     setError("");
 
     if (
-      !locked &&
-      (!title.trim() ||
+      !title.trim() ||
       !clientName ||
       !phone ||
       !date ||
       !address ||
-      !categoryId)
+      !categoryId
     ) {
       setError(
         "Completa todos los campos obligatorios: título, nombre, teléfono, fecha, dirección y temática.",
@@ -439,7 +258,9 @@ export function EventPlanForm({
         row.notes.trim() !== "" ||
         !isRichTextEmpty(row.description) ||
         row.existingImages.length > 0 ||
-        row.newFiles.length > 0,
+        row.newFiles.length > 0 ||
+        row.providerFiles.length > 0 ||
+        row.newProviderFiles.length > 0,
     );
     if (filledItems.length === 0) {
       setError("Agrega al menos un ítem al evento.");
@@ -466,33 +287,7 @@ export function EventPlanForm({
     try {
       const itemsPayload = [];
       for (const row of filledItems) {
-        const uploaded = row.newFiles.length
-          ? await uploadImageFiles(row.newFiles)
-          : [];
-        itemsPayload.push({
-          id: row.id ?? undefined,
-          title: row.title.trim(),
-          description: isRichTextEmpty(row.description)
-            ? null
-            : row.description.trim(),
-          price: parseFloat(row.price) || 0,
-          notes: row.notes.trim() || null,
-          is_third_party: row.isThirdParty,
-          provider_price: row.isThirdParty
-            ? parseFloat(row.providerPrice) || 0
-            : null,
-          provider_id: row.isThirdParty ? row.providerId : null,
-          provider_name: row.isThirdParty
-            ? row.providerName.trim() || null
-            : null,
-          provider_phone: row.isThirdParty
-            ? row.providerPhone.trim() || null
-            : null,
-          provider_notes: row.isThirdParty
-            ? row.providerNotes.trim() || null
-            : null,
-          images: [...row.existingImages, ...uploaded],
-        });
+        itemsPayload.push(await itemRowToPayload(row));
       }
 
       const response = await fetch(
@@ -567,7 +362,6 @@ export function EventPlanForm({
             <CardTitle>Datos generales</CardTitle>
           </CardHeader>
           <CardContent className="grid grid-cols-1 gap-6 sm:grid-cols-2">
-            <fieldset disabled={locked} className="contents">
             <div className="col-span-full space-y-2">
               <Label htmlFor="title">Título del evento</Label>
               <Input
@@ -654,7 +448,6 @@ export function EventPlanForm({
                 id="description"
                 value={description}
                 onChange={setDescription}
-                readOnly={locked}
                 placeholder="Detalle del evento..."
               />
             </div>
@@ -693,7 +486,6 @@ export function EventPlanForm({
                 <Plus className="size-4" />
               </Button>
             </div>
-            </fieldset>
           </CardContent>
         </Card>
 
@@ -763,28 +555,10 @@ export function EventPlanForm({
               </div>
             )}
           </div>
-          {lateForChanges && (
-            <Alert>
-              <AlertDescription>
-                Faltan menos de 7 días para el evento: según el contrato, ya
-                venció el plazo para pedir cambios.
-              </AlertDescription>
-            </Alert>
-          )}
           {items.map((row, index) => {
             const isCollapsed = collapsed.has(row.key);
-            const voided = row.voidedAt != null;
-            const agreed =
-              row.id != null && !!eventPlan?.agreed_ids?.includes(row.id);
-            // Un adicional sin adenda todavía se puede corregir o quitar.
-            const rowLocked =
-              locked &&
-              row.id != null &&
-              (status !== "CONTRACT" || agreed || voided);
-            const isExtra =
-              row.addedAt != null || (status === "CONTRACT" && !row.id);
             return (
-            <Card key={row.key} className={voided ? "opacity-60" : undefined}>
+            <Card key={row.key}>
               <CardHeader className="flex flex-row items-center justify-between space-y-0">
                 <button
                   type="button"
@@ -798,16 +572,11 @@ export function EventPlanForm({
                     <ChevronDown className="size-4 shrink-0" />
                   )}
                   <CardTitle
-                    className={`truncate text-base ${voided ? "line-through" : ""}`}
+                    className="truncate text-base"
                   >
                     Ítem {index + 1}
                     {row.title.trim() && `: ${row.title.trim()}`}
                   </CardTitle>
-                  {voided ? (
-                    <Badge variant="outline">Anulado</Badge>
-                  ) : (
-                    isExtra && <Badge variant="secondary">Adicional</Badge>
-                  )}
                   {isCollapsed && (
                     <span className="ml-auto flex shrink-0 items-center gap-2 text-sm text-muted-foreground">
                       {row.isThirdParty && (
@@ -830,58 +599,22 @@ export function EventPlanForm({
                     </span>
                   )}
                 </button>
-                {!rowLocked && (
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    size="icon"
-                    aria-label="Quitar ítem"
-                    onClick={() => removeItem(row.key)}
-                  >
-                    <Trash2 className="size-4" />
-                  </Button>
-                )}
-                {rowLocked && status === "CONTRACT" && !voided && (
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    size="sm"
-                    className="text-destructive"
-                    disabled={dirty}
-                    title={dirty ? "Guarda los cambios primero" : undefined}
-                    onClick={() => {
-                      setVoidReason("");
-                      setVoidRow(row);
-                    }}
-                  >
-                    Anular
-                  </Button>
-                )}
-                {status === "CONTRACT" && voided && agreed && (
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    size="sm"
-                    disabled={dirty}
-                    onClick={() => handleRestore(row)}
-                  >
-                    Restaurar
-                  </Button>
-                )}
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="icon"
+                  aria-label="Quitar ítem"
+                  onClick={() => removeItem(row.key)}
+                >
+                  <Trash2 className="size-4" />
+                </Button>
               </CardHeader>
               {!isCollapsed && (
               <CardContent className="grid grid-cols-1 gap-4 sm:grid-cols-[1fr_180px]">
-                <fieldset disabled={voided || cancelled} className="contents">
-                {voided && (
-                  <p className="col-span-full text-sm text-destructive">
-                    Anulado: {row.voidReason}
-                  </p>
-                )}
                 <div className="space-y-2">
                   <Label htmlFor={`item-title-${row.key}`}>Título</Label>
                   <Input
                     id={`item-title-${row.key}`}
-                    disabled={rowLocked}
                     value={row.title}
                     onChange={(e) =>
                       updateItem(row.key, { title: e.target.value })
@@ -899,7 +632,6 @@ export function EventPlanForm({
                     </span>
                     <Input
                       id={`item-price-${row.key}`}
-                      disabled={rowLocked}
                       type="number"
                       className="pl-10"
                       min={0}
@@ -925,113 +657,18 @@ export function EventPlanForm({
                   </Label>
                 </div>
                 {row.isThirdParty && (
-                  <div className="col-span-full grid grid-cols-1 gap-4 rounded-xl border border-[#f2d7de] bg-[#fdf1f4] p-4 sm:grid-cols-2 [&_[data-slot=select-trigger]]:bg-white [&_input]:bg-white [&_textarea]:bg-white">
-                    <div className="space-y-2">
-                      <Label htmlFor={`item-provider-price-${row.key}`}>
-                        Precio proveedor
-                      </Label>
-                      <div className="relative">
-                        <span className="absolute top-1/2 left-3 -translate-y-1/2 text-sm text-muted-foreground">
-                          S/.
-                        </span>
-                        <Input
-                          id={`item-provider-price-${row.key}`}
-                          type="number"
-                          className="pl-10"
-                          min={0}
-                          step={0.01}
-                          placeholder="0.00"
-                          value={row.providerPrice}
-                          onChange={(e) =>
-                            updateItem(row.key, {
-                              providerPrice: e.target.value,
-                            })
-                          }
-                        />
-                      </div>
-                      <ProfitText
-                        clientPrice={parseFloat(row.price) || 0}
-                        providerPrice={parseFloat(row.providerPrice) || 0}
-                      />
-                    </div>
-                    {providers.length > 0 && (
-                      <div className="space-y-2 sm:col-span-2">
-                        <Label htmlFor={`item-provider-${row.key}`}>
-                          Proveedor registrado
-                        </Label>
-                        <Select
-                          value={
-                            providers.some((p) => p.id === row.providerId)
-                              ? String(row.providerId)
-                              : "manual"
-                          }
-                          onValueChange={(v) => selectProvider(row.key, v)}
-                        >
-                          <SelectTrigger id={`item-provider-${row.key}`} className="w-full">
-                            <SelectValue />
-                          </SelectTrigger>
-                          <SelectContent>
-                            <SelectItem value="manual">Sin vincular (escribir datos)</SelectItem>
-                            {providers.map((p) => (
-                              <SelectItem key={p.id} value={String(p.id)}>
-                                {p.name}
-                                {p.rating ? ` · ${p.rating}★` : ""}
-                                {p.services.length > 0 ? ` · ${p.services.join(", ")}` : ""}
-                              </SelectItem>
-                            ))}
-                          </SelectContent>
-                        </Select>
-                      </div>
-                    )}
-                    <div className="space-y-2">
-                      <Label htmlFor={`item-provider-name-${row.key}`}>
-                        Nombre proveedor (opcional)
-                      </Label>
-                      <Input
-                        id={`item-provider-name-${row.key}`}
-                        readOnly={providers.some((p) => p.id === row.providerId)}
-                        className="read-only:bg-muted read-only:text-muted-foreground"
-                        value={row.providerName}
-                        onChange={(e) =>
-                          updateItem(row.key, { providerName: e.target.value })
-                        }
-                      />
-                    </div>
-                    <div className="space-y-2">
-                      <Label htmlFor={`item-provider-phone-${row.key}`}>
-                        Teléfono proveedor (opcional)
-                      </Label>
-                      <Input
-                        id={`item-provider-phone-${row.key}`}
-                        readOnly={providers.some((p) => p.id === row.providerId)}
-                        className="read-only:bg-muted read-only:text-muted-foreground"
-                        type="tel"
-                        value={row.providerPhone}
-                        onChange={(e) =>
-                          updateItem(row.key, { providerPhone: e.target.value })
-                        }
-                      />
-                    </div>
-                    <div className="space-y-2">
-                      <Label htmlFor={`item-provider-notes-${row.key}`}>
-                        Notas proveedor (opcional)
-                      </Label>
-                      <Textarea
-                        id={`item-provider-notes-${row.key}`}
-                        rows={2}
-                        value={row.providerNotes}
-                        onChange={(e) =>
-                          updateItem(row.key, { providerNotes: e.target.value })
-                        }
-                      />
-                    </div>
-                  </div>
+                  <ProviderDetails row={row}>
+                    <ProviderFields
+                      row={row}
+                      providers={providers}
+                      onChange={(patch) => updateItem(row.key, patch)}
+                    />
+                  </ProviderDetails>
                 )}
                 <div className="col-span-full space-y-2">
                   <Label>Descripción</Label>
                   <SimpleRichTextEditor
                     value={row.description}
-                    readOnly={rowLocked}
                     onChange={(html) =>
                       updateItem(row.key, { description: html })
                     }
@@ -1054,17 +691,15 @@ export function EventPlanForm({
                 <div className="col-span-full">
                   <ItemImages
                     row={row}
-                    readOnly={rowLocked}
+                    readOnly={false}
                     onChange={(patch) => updateItem(row.key, patch)}
                   />
                 </div>
-                </fieldset>
               </CardContent>
               )}
             </Card>
             );
           })}
-          {(status === "QUOTE" || status === "CONTRACT") && (
           <Button
             type="button"
             onClick={() => {
@@ -1073,9 +708,8 @@ export function EventPlanForm({
             }}
           >
             <Plus className="size-4" />
-            {status === "CONTRACT" ? "Agregar adicional" : "Agregar ítem"}
+            Agregar ítem
           </Button>
-          )}
         </div>
 
         <Card>
@@ -1086,7 +720,7 @@ export function EventPlanForm({
             {items.map((row, index) => (
               <div
                 key={row.key}
-                className={`flex justify-between gap-4 ${row.voidedAt ? "line-through opacity-60" : ""}`}
+                className="flex justify-between gap-4"
               >
                 <span className="text-muted-foreground">
                   {row.title.trim() || `Ítem ${index + 1}`}
@@ -1111,7 +745,6 @@ export function EventPlanForm({
         </Card>
 
         <div className="flex gap-4">
-          {!cancelled && (
           <Button type="submit" disabled={loading}>
             <Save className="size-4" />
             {loading
@@ -1122,7 +755,6 @@ export function EventPlanForm({
                 ? "Actualizar evento"
                 : "Guardar evento"}
           </Button>
-          )}
           {editingContract ? (
             <Button type="button" variant="outline" onClick={onCancelEdit}>
               Cancelar edición
@@ -1134,48 +766,6 @@ export function EventPlanForm({
           )}
         </div>
       </form>
-
-      <Dialog
-        open={voidRow != null}
-        onOpenChange={(open) => {
-          if (!open && !voiding) setVoidRow(null);
-        }}
-      >
-        <DialogContent className="sm:max-w-md">
-          <DialogHeader>
-            <DialogTitle>Anular «{voidRow?.title}»</DialogTitle>
-          </DialogHeader>
-          <div className="space-y-2">
-            <Label htmlFor="void-reason">Motivo</Label>
-            <Input
-              id="void-reason"
-              value={voidReason}
-              onChange={(e) => setVoidReason(e.target.value)}
-            />
-            <p className="text-xs text-muted-foreground">
-              El ítem queda en el historial y deja de sumar al total.
-            </p>
-          </div>
-          <DialogFooter>
-            <Button
-              type="button"
-              variant="outline"
-              onClick={() => setVoidRow(null)}
-              disabled={voiding}
-            >
-              Volver
-            </Button>
-            <Button
-              type="button"
-              variant="destructive"
-              onClick={handleVoid}
-              disabled={voiding || !voidReason.trim()}
-            >
-              {voiding ? "Anulando..." : "Anular ítem"}
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
 
       <Dialog
         open={categoryModalOpen}

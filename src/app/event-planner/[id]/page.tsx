@@ -6,6 +6,7 @@ import { useParams } from "next/navigation";
 import { Loader2, Printer } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 import { EventPlanForm } from "@/components/EventPlanForm";
+import { EventPlanSignedView } from "@/components/EventPlanSignedView";
 import { EventPlanStatusPanel } from "@/components/EventPlanStatusPanel";
 import { PageHeader } from "@/components/PageHeader";
 import { Button } from "@/components/ui/button";
@@ -87,6 +88,19 @@ export default function EditarEventoPage() {
     };
   }, [id]);
 
+  // Desde el contrato la página es de consulta y seguimiento.
+  const signed =
+    !!eventPlan && (eventPlan.status ?? "QUOTE") !== "QUOTE" && !editingContract;
+
+  const statusPanel = eventPlan && (
+    <EventPlanStatusPanel
+      plan={eventPlan}
+      dirty={dirty}
+      onChange={handlePlanChange}
+      onEditContract={() => toggleEditContract(true)}
+    />
+  );
+
   if (loading) {
     return (
       <div className="mx-auto max-w-3xl p-6">
@@ -109,7 +123,7 @@ export default function EditarEventoPage() {
   return (
     <div className="mx-auto max-w-3xl p-6">
       <PageHeader
-        title="Editar evento"
+        title={signed ? "Evento" : "Editar evento"}
         description={eventPlan.title}
         backHref="/event-planner"
         action={
@@ -132,28 +146,37 @@ export default function EditarEventoPage() {
           )
         }
       />
-      {editingContract ? (
+      {editingContract && (
         <p className="mb-6 rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-sm text-amber-900">
           Estás editando un contrato sin firmar. El cambio se aplica al pulsar
           «Guardar contrato».
         </p>
+      )}
+      {!signed && !editingContract && statusPanel}
+      {signed ? (
+        <div className="flex flex-col gap-6 [&>#contrato]:mb-0">
+          {/* El contrato va al final: aquí solo se avisa lo que falta. */}
+          {eventPlan.pending_changes && (
+            <a
+              href="#contrato"
+              className="rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-sm text-amber-900 underline"
+            >
+              Hay cambios sin adenda: generarla abajo.
+            </a>
+          )}
+          <EventPlanSignedView plan={eventPlan} onChange={setEventPlan} />
+          {statusPanel}
+        </div>
       ) : (
-        <EventPlanStatusPanel
-          plan={eventPlan}
-          dirty={dirty}
-          onChange={handlePlanChange}
-          onEditContract={() => toggleEditContract(true)}
+        <EventPlanForm
+          key={version}
+          eventPlan={eventPlan}
+          onDirtyChange={setDirty}
+          editingContract={editingContract}
+          onContractSaved={handleContractSaved}
+          onCancelEdit={() => toggleEditContract(false)}
         />
       )}
-      <EventPlanForm
-        key={version}
-        eventPlan={eventPlan}
-        onDirtyChange={setDirty}
-        onPlanChange={handlePlanChange}
-        editingContract={editingContract}
-        onContractSaved={handleContractSaved}
-        onCancelEdit={() => toggleEditContract(false)}
-      />
     </div>
   );
 }

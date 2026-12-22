@@ -6,7 +6,7 @@ import { toast } from "sonner";
 import { EventPlanStatusBadge } from "@/components/EventPlanStatusBadge";
 import { EMPTY_SCHEDULE, ScheduleFields } from "@/components/ScheduleFields";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent } from "@/components/ui/card";
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import {
   Dialog,
   DialogContent,
@@ -226,10 +226,13 @@ export function EventPlanStatusPanel({
         </div>
       </div>
     ) : (
-    <Card className="mb-6">
-      <CardContent className="space-y-4 p-4">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <EventPlanStatusBadge status={status} />
+    <Card id="contrato" className="mb-6 scroll-mt-4">
+      <CardHeader className="flex flex-row items-center justify-between space-y-0">
+        <CardTitle>Contrato y cobros al cliente</CardTitle>
+        <EventPlanStatusBadge status={status} />
+      </CardHeader>
+      <CardContent className="space-y-4">
+        <div>
           <div className="flex flex-wrap gap-4 text-sm">
             <span>
               Total <strong>S/. {formatMoney(plan.total)}</strong>

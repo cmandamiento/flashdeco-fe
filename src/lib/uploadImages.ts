@@ -1,7 +1,7 @@
 import { API_BASE_URL } from "@/lib/config";
 import { getAuthHeaders } from "@/lib/auth";
 
-/** Sube imágenes al backend y devuelve sus URLs públicas en el mismo orden. */
+/** Sube imágenes (o PDF) al backend y devuelve sus URLs públicas en el mismo orden. */
 export async function uploadImageFiles(files: File[]): Promise<string[]> {
   const urls: string[] = [];
   for (const file of files) {
@@ -15,7 +15,7 @@ export async function uploadImageFiles(files: File[]): Promise<string[]> {
     });
     if (!uploadRes.ok) {
       const data = await uploadRes.json().catch(() => null);
-      throw new Error(data?.detail || "No se pudo subir una imagen.");
+      throw new Error(data?.detail || "No se pudo subir un archivo.");
     }
     const { url } = await uploadRes.json();
     urls.push(url);

@@ -1,5 +1,7 @@
 import { getAuthHeaders } from "@/lib/auth";
 import { API_BASE_URL } from "@/lib/config";
+import { isRichTextEmpty } from "@/lib/richText";
+import { uploadImageFiles } from "@/lib/uploadImages";
 
 export type EventStatus = "QUOTE" | "CONTRACT" | "FINISHED" | "CANCELLED";
 
@@ -87,6 +89,20 @@ export type EventPayment = {
   note: string | null;
 };
 
+export type ProviderFile = { url: string; name: string };
+
+export type ProviderPayment = {
+  id: string;
+  item_id: string;
+  item_title: string;
+  provider_id: number | null;
+  provider_name: string | null;
+  amount: number;
+  date: string;
+  note: string | null;
+  image: string | null;
+};
+
 export type EventPlanItem = {
   id?: string;
   /** Fecha en que se agregó como adicional a un contrato. */
@@ -108,6 +124,8 @@ export type EventPlanItem = {
   provider_name?: string | null;
   provider_phone?: string | null;
   provider_notes?: string | null;
+  /** Contrato firmado con el proveedor (PDF o fotos). */
+  provider_files?: ProviderFile[];
 };
 
 export type EventPlan = {
@@ -127,6 +145,7 @@ export type EventPlan = {
   created_at: string | null;
   status?: EventStatus;
   payments?: EventPayment[];
+  provider_payments?: ProviderPayment[];
   cancel_reason?: string | null;
   schedule?: EventSchedule | null;
   contract?: EventContract | null;
@@ -157,6 +176,8 @@ export type EventPlanItemRow = {
   providerName: string;
   providerPhone: string;
   providerNotes: string;
+  providerFiles: ProviderFile[];
+  newProviderFiles: File[];
   existingImages: string[];
   newFiles: File[];
 };
@@ -178,6 +199,8 @@ export function createEventPlanItemRow(): EventPlanItemRow {
     providerName: "",
     providerPhone: "",
     providerNotes: "",
+    providerFiles: [],
+    newProviderFiles: [],
     existingImages: [],
     newFiles: [],
   };
@@ -200,6 +223,7 @@ export function eventPlanItemsToRows(items: EventPlanItem[]): EventPlanItemRow[]
     providerName: item.provider_name ?? "",
     providerPhone: item.provider_phone ?? "",
     providerNotes: item.provider_notes ?? "",
+    providerFiles: item.provider_files ?? [],
     existingImages: Array.isArray(item.images) ? item.images : [],
   }));
 }
@@ -302,3 +326,37 @@ export const shiftSchedule = (
     teardown_date: move(schedule.teardown_date),
   };
 };
+
+/** Sube los archivos nuevos del ítem y lo deja como lo espera la API. */
+export async function itemRowToPayload(row: EventPlanItemRow) {
+  const images = await uploadImageFiles(row.newFiles);
+  const contracts = row.isThirdParty ? row.newProviderFiles : [];
+  const contractUrls = await uploadImageFiles(contracts);
+  const text = (value: string) =>
+    row.isThirdParty ? value.trim() || null : null;
+
+  return {
+    id: row.id ?? undefined,
+    title: row.title.trim(),
+    description: isRichTextEmpty(row.description)
+      ? null
+      : row.description.trim(),
+    price: parseFloat(row.price) || 0,
+    notes: row.notes.trim() || null,
+    is_third_party: row.isThirdParty,
+    provider_price: row.isThirdParty
+      ? parseFloat(row.providerPrice) || 0
+      : null,
+    provider_id: row.isThirdParty ? row.providerId : null,
+    provider_name: text(row.providerName),
+    provider_phone: text(row.providerPhone),
+    provider_notes: text(row.providerNotes),
+    provider_files: row.isThirdParty
+      ? [
+          ...row.providerFiles,
+          ...contractUrls.map((url, i) => ({ url, name: contracts[i].name })),
+        ]
+      : [],
+    images: [...row.existingImages, ...images],
+  };
+}
