@@ -76,6 +76,8 @@ export function EventPlanItemSheet({
   // Adicional sin adenda: todavía se puede cambiar lo que ve el cliente.
   const draft = inContract && !voided && !agreed;
   const editable = plan.status !== "CANCELLED" && !voided;
+  // Los pagos se guardan al confirmarlos: sin cambios en el ítem no hay nada pendiente.
+  const done = !!item && editable && !dirty;
 
   const update = (patch: Partial<EventPlanItemRow>) =>
     setRow((current) => ({ ...current, ...patch }));
@@ -310,14 +312,16 @@ export function EventPlanItemSheet({
             <p className="text-sm">El adicional se eliminará del evento.</p>
           )}
           <div className="flex justify-end gap-2">
-            <Button
-              type="button"
-              variant="outline"
-              disabled={busy}
-              onClick={ask ? () => setAsk(null) : requestClose}
-            >
-              {ask ? "Volver" : "Cerrar"}
-            </Button>
+            {(ask || !done) && (
+              <Button
+                type="button"
+                variant="outline"
+                disabled={busy}
+                onClick={ask ? () => setAsk(null) : requestClose}
+              >
+                {ask ? "Volver" : "Cerrar"}
+              </Button>
+            )}
             {ask === "discard" && (
               <Button type="button" variant="destructive" onClick={onClose}>
                 Descartar cambios
@@ -354,7 +358,12 @@ export function EventPlanItemSheet({
                 Anular ítem
               </Button>
             )}
-            {!ask && editable && (
+            {!ask && done && (
+              <Button type="button" onClick={onClose}>
+                Listo
+              </Button>
+            )}
+            {!ask && editable && !done && (
               <Button type="button" disabled={busy || !dirty} onClick={save}>
                 {busy && <Loader2 className="size-4 animate-spin" />}
                 {busy ? "Guardando..." : "Guardar"}
